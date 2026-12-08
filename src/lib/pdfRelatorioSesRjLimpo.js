@@ -34,6 +34,65 @@ const MACRO = {
 };
 const ORDEM_MACRO = ['Sede urbana', 'Influência', 'Córrego da Prata', 'Porto Velho do Cunha', 'Ilha dos Pombos', 'Barra de São Francisco'];
 
+export function prepararDadosCampanhaParaPdf(armadilhas = [], todasLeituras = [], campanha = null) {
+  const ehCampanhaAnterior = !campanha || campanha === '2025_2026' || campanha === 'todos';
+  if (ehCampanhaAnterior) {
+    return { armadilhasLimpa: armadilhas, leiturasLimpa: todasLeituras };
+  }
+
+  const porId = new Map();
+  const armadilhasLimpa = armadilhas.filter((a) => a.instaladaNaCampanha !== false).map((a) => {
+    const num = String(a.numero ?? '').replace(/^(?:OV|ARM|P)[-_ ]*/i, '').trim().padStart(2, '0');
+    if (a.id) porId.set(a.id, num);
+    return {
+      ...a,
+      numero: num,
+      status: 'instalada',
+      palheta: `${num}A`,
+      ultimosOvos: null,
+      ultimos_ovos: null,
+      ovosSem1: null,
+      ovosSem2: null,
+      ovosTotal: null,
+      historicoPalhetas: []
+    };
+  });
+
+  // Filtra estritamente as leituras da campanha selecionada e resolve recontagens pela maior versao
+  const porChave = new Map();
+  (todasLeituras || []).forEach((l) => {
+    if (!l) return;
+    const cid = l.campanhaId || l.cicloId;
+    if (campanha !== '2026_NOVO' && cid && String(cid) !== String(campanha)) return;
+    const numBruto = l.numeroArmadilha || l.numero_armadilha || porId.get(l.armadilhaId) || '';
+    const num = String(numBruto).replace(/^(?:OV|ARM|P)[-_ ]*/i, '').trim().padStart(2, '0');
+    if (!num || num === '00') return;
+    const palBruta = l.palheta || String(l.numeroPalheta || l.numero_palheta || '').trim().slice(-1);
+    const palheta = String(palBruta || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+    const chave = `${num}_${palheta}`;
+    const atual = porChave.get(chave);
+    const vNova = Number(l.versao ?? 1);
+    const vAtual = atual ? Number(atual.versao ?? 1) : -1;
+    const dataNova = String(l.lidaEm || l.lida_em || '');
+    const dataAtual = atual ? String(atual.lidaEm || atual.lida_em || '') : '';
+    if (!atual || vNova > vAtual || (vNova === vAtual && dataNova >= dataAtual)) {
+      const ovosNum = Number(l.ovos ?? l.qtdOvos ?? 0);
+      porChave.set(chave, {
+        ...l,
+        numeroArmadilha: num,
+        numeroPalheta: `${num}${palheta}`,
+        palheta,
+        cicloId: campanha,
+        campanhaId: campanha,
+        ovos: ovosNum,
+        positiva: ovosNum > 0
+      });
+    }
+  });
+
+  return { armadilhasLimpa, leiturasLimpa: Array.from(porChave.values()) };
+}
+
 const n1 = (n) => Number(n).toFixed(1).replace('.', ',');
 const nInt = (n) => Number(n).toLocaleString('pt-BR');
 let PREFIXO_CODIGO = 'P'; // 'P' no relatorio SES-RJ (anonimo); 'OV' no relatorio de resultados (interno)
@@ -291,14 +350,17 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   const timbres = await carregarTimbresOficiais().catch(() => ({}));
 
   const campanha = opcoes.campanha || opcoes.anoCiclo;
-  const A = adaptarArmadilhasParaCiclo(armadilhas, todasLeituras, CICLO_SEMANA_1, campanha);
-  const B = adaptarArmadilhasParaCiclo(armadilhas, todasLeituras, CICLO_SEMANA_2, campanha);
+  const { armadilhasLimpa, leiturasLimpa } = prepararDadosCampanhaParaPdf(armadilhas, todasLeituras, campanha);
+  const A = adaptarArmadilhasParaCiclo(armadilhasLimpa, leiturasLimpa, CICLO_SEMANA_1, campanha);
+  const B = adaptarArmadilhasParaCiclo(armadilhasLimpa, leiturasLimpa, CICLO_SEMANA_2, campanha);
   const AB = mesclarAmbas(A, B);
   const mA = calcularMetricasCiclo(A);
   const mB = calcularMetricasCiclo(B);
   const iA = indicadores(A);
   const iB = indicadores(B);
+  const parcialA = iA.lidas < iA.total;
   const parcialB = iB.lidas < iB.total;
+  const rotA = parcialA ? 'Ciclo A (parcial)' : 'Ciclo A';
   const rotB = parcialB ? 'Ciclo B (parcial)' : 'Ciclo B';
   const mAB = metricasAmbas(AB);
   const iAB = indicadores(AB);
@@ -307,10 +369,15 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   const interno = opcoes.variante === 'resultados';
   PREFIXO_CODIGO = interno ? 'OV' : 'P';
   const hoje = new Date().toLocaleDateString('pt-BR');
-  const ehNovoCiclo = campanha === '2026_NOVO';
-  const rotuloCiclo = ehNovoCiclo
-    ? 'Novo Ciclo (2026/2027)'
-    : 'Ciclo Consolidado (Setembro de 2026)';
+  const ehCampanhaAnterior = !campanha || campanha === '2025_2026';
+  const rotuloCiclo = opcoes.rotuloCampanha
+    ? opcoes.rotuloCampanha
+    : !ehCampanhaAnterior
+      ? 'Novo Ciclo (2026/2027)'
+      : 'Ciclo Consolidado (Setembro de 2026)';
+  const diasExposicao = opcoes.diasExposicao ?? (ehCampanhaAnterior ? 5 : null);
+  const exposicao = diasExposicao ? ` · exposição prevista de ${diasExposicao} dias` : '';
+  const tituloInventario = `Inventário das ${A.length} ovitrampas`;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 
   // ---------- 1. CAPA E RESUMO ----------
@@ -336,7 +403,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     cor: CINZA,
     max: LARG
   });
-  texto(doc, `Vigilância entomológica com ovitrampas conforme a Nota Técnica MS nº 3/2025 · 56 ovitrampas · exposição de 5 dias · ${rotuloCiclo}`, M, 141, { size: 9, cor: CINZA, max: LARG });
+  texto(doc, `Vigilância entomológica com ovitrampas conforme a Nota Técnica MS nº 3/2025 · ${A.length} ovitrampas${exposicao} · ${rotuloCiclo}`, M, 141, { size: 9, cor: CINZA, max: LARG });
   doc.setDrawColor(...PRETO);
   doc.setLineWidth(0.5);
   doc.line(M, 98, W - M, 98);
@@ -383,9 +450,10 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   quadro(M + 2 * (colW + 6), 'AMBAS (A + B)', 'Soma; cor pela média por palheta', iAB, mAB, 'Armadilhas lidas (A ou B)');
 
   // achados
-  const topA = [...A].filter(temLeitura).sort((a, b) => b.ultimosOvos - a.ultimosOvos).slice(0, 3);
+  const topA = [...A].filter((a) => temLeitura(a) && Number(a.ultimosOvos) > 0).sort((a, b) => b.ultimosOvos - a.ultimosOvos).slice(0, 3);
   const bairrosA = [...agrupar(A, bairroDe).entries()]
     .map(([b, l]) => ({ b, ...indicadores(l) }))
+    .filter((x) => x.ovos > 0)
     .sort((x, y) => y.ovos - x.ovos)
     .slice(0, 3);
   // Como ler A x B: o IPO conta armadilhas com ovo (nao quantos ovos); o IDO mostra a densidade.
@@ -395,8 +463,15 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   const comparacaoCiclos = !parcialB && iA.lidas === iA.total
     ? `Como comparar A e B: o IPO conta quantas armadilhas tiveram ovos, não quantos ovos. ${iA.pos === iB.pos ? `Os dois ciclos têm ${iA.pos} armadilhas positivas e, por isso, o mesmo IPO (${n1(iA.ipo)}%); ` : `IPO de ${n1(iA.ipo)}% no A e ${n1(iB.ipo)}% no B; `}o IDO (ovos por armadilha positiva) mostra a diferença de intensidade: ${n1(iA.ido)} no A e ${n1(iB.ido)} no B. As positivas não são as mesmas armadilhas: ${nosDois} foram positivas nos dois ciclos, ${soA} só no A e ${soB} só no B (${iAB.pos} em A ou B).`
     : null;
+  const notaAmbasParcial = parcialA && parcialB
+    ? ' Como os Ciclos A e B estão parciais, Ambas será atualizado.'
+    : parcialA
+      ? ' Como o Ciclo A é parcial, Ambas será atualizado.'
+      : parcialB
+        ? ' Como o Ciclo B é parcial, Ambas será atualizado.'
+        : '';
   const achados = [
-    `Ciclo A concluído: ${iA.lidas} de ${iA.total} palhetas lidas, ${nInt(iA.ovos)} ovos, ${iA.pos} armadilhas positivas (IPO ${n1(iA.ipo)}%) e IDO ${n1(iA.ido)}.`,
+    `Ciclo A ${parcialA ? 'parcial' : 'concluído'}: ${iA.lidas} de ${iA.total} palhetas lidas, ${nInt(iA.ovos)} ovos, ${iA.pos} armadilhas positivas (IPO ${n1(iA.ipo)}%) e IDO ${n1(iA.ido)}.${parcialA ? ' As demais aguardam leitura laboratorial.' : ''}`,
     topA.length ? `Maiores contagens no Ciclo A: ${topA.map((a) => `${codigoP(a)} (${a.ultimosOvos} ovos)`).join(', ')}.` : null,
     bairrosA.length
       ? `Bairros com mais ovos no Ciclo A: ${bairrosA.map((x) => `${x.b} (${nInt(x.ovos)})`).join(', ')}.`
@@ -404,7 +479,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     parcialB
       ? `Ciclo B parcial: ${iB.lidas} de ${iB.total} palhetas lidas, ${nInt(iB.ovos)} ovos, IPO ${n1(iB.ipo)}% e IDO ${n1(iB.ido)}. As demais aguardam leitura laboratorial e os valores serão atualizados.`
       : `Ciclo B concluído: ${iB.lidas} de ${iB.total} palhetas lidas, ${nInt(iB.ovos)} ovos, ${iB.pos} armadilhas positivas (IPO ${n1(iB.ipo)}%) e IDO ${n1(iB.ido)}.`,
-    `Ambas (A e B juntos): ${nInt(iAB.ovos)} ovos somados, ${iAB.pos} armadilhas positivas em A ou em B (IPO ${n1(iAB.ipo)}%) e IDO ${n1(iAB.ido)}.${parcialB ? ' Como o Ciclo B é parcial, Ambas será atualizado.' : ''}`,
+    `Ambas (A e B juntos): ${nInt(iAB.ovos)} ovos somados, ${iAB.pos} armadilhas positivas em A ou em B (IPO ${n1(iAB.ipo)}%) e IDO ${n1(iAB.ido)}.${notaAmbasParcial}`,
     comparacaoCiclos
   ].filter(Boolean);
   texto(doc, 'Principais achados', M, 115, { size: 11, bold: true });
@@ -442,8 +517,8 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
       String(a.lidas),
       String(a.pos),
       nInt(a.ovos),
-      `${n1(a.ipo)}%`,
-      n1(a.ido),
+      a.lidas ? `${n1(a.ipo)}%` : '-',
+      a.lidas ? n1(a.ido) : '-',
       a.lidas ? n1(a.idv) : '-',
       String(b.lidas),
       String(b.pos),
@@ -459,12 +534,13 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     [
       { content: '', rowSpan: 2 },
       { content: 'Armad.', rowSpan: 2 },
-      { content: 'CICLO A', colSpan: 6, styles: { halign: 'center' } },
+      { content: parcialA ? 'CICLO A (parcial)' : 'CICLO A', colSpan: 6, styles: { halign: 'center' } },
       { content: parcialB ? 'CICLO B (parcial)' : 'CICLO B', colSpan: 6, styles: { halign: 'center' } }
     ],
     ['Lidas', 'Pos.', 'Ovos', 'IPO', 'IDO', 'IDV', 'Lidas', 'Pos.', 'Ovos', 'IPO', 'IDO', 'IDV']
   ];
-  const piorGeral = AB.filter(temLeitura).reduce((m, a) => Math.max(m, Number(a.ultimosOvos)), 0);
+  const lidasAB = AB.filter(temLeitura);
+  const piorGeral = lidasAB.length ? lidasAB.reduce((m, a) => Math.max(m, Number(a.ultimosOvos)), 0) : null;
   const coresNomes = new Map([
     ...coresDosBairros(AB, bairroDe),
     ...coresDosBairros(AB, macroDe),
@@ -563,7 +639,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   // ---------- 3-5. GRAFICOS (1 por pagina) ----------
   doc.addPage();
   secoesPag.anexoA = doc.getNumberOfPages();
-  cabecalhoPagina(doc, timbres, 'Anexo A · Gráfico 1 — Ciclo A', 'Armadilhas por faixa de risco em cada bairro. Ciclo A completo: 56 de 56 palhetas lidas.');
+  cabecalhoPagina(doc, timbres, 'Anexo A · Gráfico 1 — Ciclo A', `Armadilhas por faixa de risco em cada bairro. Ciclo A ${parcialA ? 'parcial' : 'completo'}: ${iA.lidas} de ${iA.total} palhetas lidas.${parcialA ? ' Armadilhas sem leitura não entram.' : ''}`);
   graficoEstratos(doc, ordemB, A);
 
   doc.addPage();
@@ -580,24 +656,24 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
 
   // ---------- MAPAS DE CALOR: cidade e distritos, por ciclo ----------
   secoesPag.anexoB = doc.getNumberOfPages() + 1;
-  await paginasMapasCiclo(doc, timbres, A, 'Ciclo A', 'Escala oficial de 5 cores: azul (0), verde, amarelo, laranja e vermelho (mais de 100 ovos).', usarSat);
+  await paginasMapasCiclo(doc, timbres, A, rotA, parcialA ? `Somente palhetas já lidas (${iA.lidas} de ${iA.total}). Escala oficial de 5 cores: azul (0), verde, amarelo, laranja e vermelho (mais de 100 ovos).` : 'Escala oficial de 5 cores: azul (0), verde, amarelo, laranja e vermelho (mais de 100 ovos).', usarSat);
   await paginasMapasCiclo(doc, timbres, B, rotB, parcialB ? `Somente palhetas já lidas (${iB.lidas} de ${iB.total}).` : `Ciclo B completo: ${iB.lidas} de ${iB.total} palhetas lidas.`, usarSat);
   await paginasMapasCiclo(doc, timbres, AB, 'Ambas', 'Ciclo A e Ciclo B juntos: o calor usa a média por palheta (soma dos ovos de A e B ÷ palhetas lidas).', usarSat);
 
   // ---------- 9-10. INVENTARIO ANONIMO ----------
   doc.addPage();
   secoesPag.anexoC = doc.getNumberOfPages();
-  cabecalhoPagina(doc, timbres, 'Anexo C · Inventário das 56 ovitrampas', 'Identificação anônima por código técnico, bairro e quarteirão. Sem nomes de moradores e sem endereços.');
+  cabecalhoPagina(doc, timbres, `Anexo C · ${tituloInventario}`, 'Identificação anônima por código técnico, bairro e quarteirão. Sem nomes de moradores e sem endereços.');
   const mapaOficial = new Map(trapsOficiaisJson.map((t) => [Number(t.numero), t]));
   const ordenadas = [...A].sort((a, b) => Number(a.numero) - Number(b.numero));
-  const porNum = new Map(B.map((b) => [String(b.numero), b]));
+  const porNum = new Map(B.map((b) => [Number(b.numero), b]));
   const valor = (a) => (temLeitura(a) ? String(a.ultimosOvos) : 'Aguardando');
   autoTable(doc, {
     startY: 44,
     margin: { left: M, right: M, bottom: 16 },
     head: [['Código', 'Bairro', 'Quarteirão', 'Ovos A', 'Faixa A', 'Ovos B', 'Faixa B']],
     body: ordenadas.map((a) => {
-      const b = porNum.get(String(a.numero));
+      const b = porNum.get(Number(a.numero));
       const of = mapaOficial.get(Number(a.numero)) || {};
       const bairro = of.bairro || of.microarea || bairroDe(a);
       const quart = of.quarteirao || (a.quarteirao && !/distrito/i.test(a.quarteirao) ? a.quarteirao : '-');
@@ -632,7 +708,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     didDrawCell: (d) => {
       if (d.section !== 'body' || (d.column.index !== 4 && d.column.index !== 6)) return;
       const a = ordenadas[d.row.index];
-      const b = porNum.get(String(a.numero));
+      const b = porNum.get(Number(a.numero));
       const f = d.column.index === 4 ? faixaDeOvos(a.ultimosOvos) : faixaDeOvos(b ? b.ultimosOvos : null);
       d.doc.setFillColor(f.cor);
       d.doc.circle(d.cell.x + 3, d.cell.y + d.cell.height / 2, 1.3, 'F');
@@ -643,6 +719,13 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
   doc.addPage();
   secoesPag.metodologia = doc.getNumberOfPages();
   cabecalhoPagina(doc, timbres, 'Metodologia, referências e responsabilidade técnica');
+  const textoLimitacoes = parcialA && parcialB
+    ? `O Ciclo A (${iA.lidas} de ${iA.total} palhetas lidas) e o Ciclo B (${iB.lidas} de ${iB.total} palhetas lidas) estão parciais e serão atualizados. O Ambas soma os ovos de A e de B das palhetas já lidas e será atualizado.`
+    : parcialA
+      ? `O Ciclo A está parcial (${iA.lidas} de ${iA.total} palhetas lidas) e será atualizado. O Ambas soma os ovos de A e de B das palhetas já lidas e será atualizado.`
+      : parcialB
+        ? `O Ciclo B está parcial (${iB.lidas} de ${iB.total} palhetas lidas) e será atualizado. O Ambas soma os ovos de A e de B das palhetas já lidas e será atualizado.`
+        : `Os Ciclos A e B estão completos (${iA.lidas} e ${iB.lidas} de ${iA.total} palhetas lidas). Quando a mesma palheta foi lida mais de uma vez (recontagem), vale a leitura mais recente. O Ambas soma os ovos de A e de B; a faixa de risco usa a média por palheta.`;
   const blocos = [
     ['Objetivo', 'Monitorar a densidade de ovos de Aedes aegypti por meio de ovitrampas distribuídas no município, para orientar ações de controle vetorial.'],
     ['Método', 'Cada ovitrampa recebe uma palheta que fica exposta por 5 dias. Após o recolhimento, os ovos de cada palheta são contados em laboratório. Foram realizados dois ciclos: A (palhetas com final A) e B (palhetas com final B).'],
@@ -650,7 +733,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     ['Escala de risco', '0 ovos: negativa · 1 a 20: baixa · 21 a 50: média · 51 a 100: alta · mais de 100: crítica. É a escala por palheta adotada pelo programa municipal nos mapas e gráficos (a nota técnica define IPO, IDO e IDV, sem faixas por quantidade de ovos). No "Ambas" a faixa usa a média por palheta.'],
     ['Anonimização', 'As armadilhas são identificadas por códigos técnicos (P-01 a P-56). Os resultados são apresentados por bairro, microárea e quarteirão, sem nomes de moradores nem endereços.'],
     ['Referências', 'BRASIL. Ministério da Saúde. Secretaria de Vigilância em Saúde e Ambiente. Nota Técnica nº 3/2025-CGARB/DEDT/SVSA/MS: vigilância entomológica de Aedes aegypti e Aedes albopictus com armadilhas ovitrampas (SEI 25000.004576/2025-33). BRASIL. Ministério da Saúde. Nota Técnica nº 33/2022-CGARB/DEIDT/SVS/MS: recomendações para a implementação da vigilância entomológica com armadilhas de oviposição.'],
-    ['Limitações', parcialB ? `O Ciclo B está parcial (${iB.lidas} de ${iB.total} palhetas lidas) e será atualizado. O Ambas soma os ovos de A e de B das palhetas já lidas e será atualizado.` : `Os Ciclos A e B estão completos (${iA.lidas} e ${iB.lidas} de ${iA.total} palhetas lidas). Quando a mesma palheta foi lida mais de uma vez (recontagem), vale a leitura mais recente. O Ambas soma os ovos de A e de B; a faixa de risco usa a média por palheta.`]
+    ['Limitações', textoLimitacoes]
   ];
   let ym = 48;
   blocos.forEach(([t, c]) => {
@@ -694,7 +777,7 @@ export async function gerarRelatorioSesRjLimpo(armadilhas = [], todasLeituras = 
     ['Indicadores por território (Ciclo A, Ciclo B e Ambas)', secoesPag.indicadores],
     ['Anexo A — Gráficos (Ciclo A, Ciclo B e Ambas)', secoesPag.anexoA],
     ['Anexo B — Mapas de calor: município, cidade e distritos', secoesPag.anexoB],
-    ['Anexo C — Inventário das 56 ovitrampas', secoesPag.anexoC],
+    [`Anexo C — ${tituloInventario}`, secoesPag.anexoC],
     ['Metodologia, referências e assinaturas', secoesPag.metodologia]
   ];
   let ySum = 56;

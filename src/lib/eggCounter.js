@@ -1,7 +1,7 @@
 /**
  * Motor de Visão Computacional para Análise de Palhetas de Ovitrampas
  * Adaptado e otimizado para o GPS Ovitrampas - Município de Carmo RJ.
- * 
+ *
  * Processamento 100% no cliente (HTML5 Canvas / TypedArrays).
  * Funciona offline, rápido (de 20ms a 80ms) e sem dependências externas.
  */
@@ -17,9 +17,7 @@ function median(values) {
   if (!values.length) return 0;
   const sorted = [...values].sort((left, right) => left - right);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function boxSum(integral, integralWidth, x1, y1, x2, y2) {
@@ -45,16 +43,22 @@ function isBrightBackground(red, green, blue, gray) {
 // suprimir sao pedacos do MESMO ovo cortado por uma fibra, com centros bem
 // proximos. Entao a distancia e fixa: 0.65 do comprimento tipico de ovo
 // (0.5 deixava passar ovo partido em 2 pedacos a ~10px um do outro).
-function suppressOverlapping(candidates) {
+function suppressOverlapping(candidates, referencia = null, revisao = false) {
   if (!candidates.length) return [];
   const tipico = median(candidates.map((c) => 2 * (c.rx ?? c.radius)));
-  const limite = Math.max(3, tipico * 0.65);
-  const sorted = [...candidates].sort((left, right) => right.score - left.score);
+  const limite = Math.max(
+    3,
+    referencia ? referencia * 0.22 : tipico * (revisao ? 0.22 : 0.65),
+  );
+  const sorted = [...candidates].sort(
+    (left, right) => right.score - left.score,
+  );
   const kept = [];
 
   for (const candidate of sorted) {
     const overlaps = kept.some(
-      (other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) < limite
+      (other) =>
+        Math.hypot(candidate.x - other.x, candidate.y - other.y) < limite,
     );
     if (!overlaps) kept.push(candidate);
   }
@@ -80,12 +84,16 @@ function dividirAglomerados(candidates) {
   const isolados = candidates.filter((c) => !c.aglomerado);
   const base = isolados.length >= 5 ? isolados : candidates;
   const comprimentoTipico = percentil(
-    base.map((c) => Math.max(c.bbox.maxX - c.bbox.minX, c.bbox.maxY - c.bbox.minY) + 1),
-    0.75
+    base.map(
+      (c) => Math.max(c.bbox.maxX - c.bbox.minX, c.bbox.maxY - c.bbox.minY) + 1,
+    ),
+    0.75,
   );
   const larguraTipica = percentil(
-    base.map((c) => Math.min(c.bbox.maxX - c.bbox.minX, c.bbox.maxY - c.bbox.minY) + 1),
-    0.75
+    base.map(
+      (c) => Math.min(c.bbox.maxX - c.bbox.minX, c.bbox.maxY - c.bbox.minY) + 1,
+    ),
+    0.75,
   );
   const saida = [];
 
@@ -95,14 +103,19 @@ function dividirAglomerados(candidates) {
     const altura = maxY - minY + 1;
     const porComprimento =
       comprimentoTipico > 0 ? Math.max(largura, altura) / comprimentoTipico : 1;
-    const porLargura = larguraTipica > 0 ? Math.min(largura, altura) / larguraTipica : 1;
+    const porLargura =
+      larguraTipica > 0 ? Math.min(largura, altura) / larguraTipica : 1;
     if (!c.aglomerado) {
       saida.push(c);
       continue;
     }
     // Aglomerado pode ser fila (o "S") ou ovos lado a lado.
     const emFila = porComprimento >= porLargura;
-    const partes = clamp(Math.floor((emFila ? porComprimento : porLargura) + 0.3), 1, 4);
+    const partes = clamp(
+      Math.floor((emFila ? porComprimento : porLargura) + 0.3),
+      1,
+      4,
+    );
     // Antes descartava aqui (partes===1). Mas isso jogava fora ovo grande ou
     // deitado sozinho que so caiu neste caminho por reprovar no filtro de
     // formato/orientacao do ovo isolado - nao por ser lixo. O podeSerAglomerado
@@ -119,8 +132,14 @@ function dividirAglomerados(candidates) {
     const dividirNaAltura = emFila ? ladoMaiorVertical : !ladoMaiorVertical;
     for (let i = 0; i < partes; i += 1) {
       const t = (i + 0.5) / partes;
-      const rx = Math.max(3, (dividirNaAltura ? altura / partes : altura) / 2 + 1.2);
-      const ry = Math.max(2.2, (dividirNaAltura ? largura : largura / partes) / 2 + 1);
+      const rx = Math.max(
+        3,
+        (dividirNaAltura ? altura / partes : altura) / 2 + 1.2,
+      );
+      const ry = Math.max(
+        2.2,
+        (dividirNaAltura ? largura : largura / partes) / 2 + 1,
+      );
       saida.push({
         ...c,
         x: dividirNaAltura ? c.x : minX + t * largura,
@@ -158,7 +177,8 @@ function nucleoSobreFundo(gray, width, height, minX, maxX, minY, maxY) {
     if (y < 0 || y >= height) continue;
     for (let x = minX - 6; x <= maxX + 6; x += 1) {
       if (x < 0 || x >= width) continue;
-      if (x >= minX - 2 && x <= maxX + 2 && y >= minY - 2 && y <= maxY + 2) continue;
+      if (x >= minX - 2 && x <= maxX + 2 && y >= minY - 2 && y <= maxY + 2)
+        continue;
       anel.push(gray[y * width + x]);
     }
   }
@@ -177,7 +197,9 @@ function findPaddleRoi(gray, red, green, blue, width, height) {
 
   for (let pixel = 0; pixel < pixelCount; pixel += 1) {
     if (isBlueInk(red[pixel], green[pixel], blue[pixel])) continue;
-    if (isBrightBackground(red[pixel], green[pixel], blue[pixel], gray[pixel])) {
+    if (
+      isBrightBackground(red[pixel], green[pixel], blue[pixel], gray[pixel])
+    ) {
       continue;
     }
     const y = Math.floor(pixel / width);
@@ -281,7 +303,12 @@ function estimateGroovePitch(gray, width, roi) {
     const prev = index > 0 ? correlations[index - 1] : 0;
     const next = index + 1 < correlations.length ? correlations[index + 1] : 0;
     const harmonic = bestLag > 0 && bestLag % lag === 0;
-    if (corr >= 0.4 && corr >= prev && corr >= next && (harmonic || lag * 2 === bestLag)) {
+    if (
+      corr >= 0.4 &&
+      corr >= prev &&
+      corr >= next &&
+      (harmonic || lag * 2 === bestLag)
+    ) {
       return lag;
     }
   }
@@ -320,7 +347,8 @@ export function analyzeEggImage(
   rgba,
   width,
   height,
-  sensitivity = 45
+  sensitivity = 45,
+  opcoes = {},
 ) {
   if (width < 8 || height < 8 || rgba.length < width * height * 4) {
     return {
@@ -331,6 +359,12 @@ export function analyzeEggImage(
     };
   }
 
+  const referencia =
+    Number.isFinite(opcoes.comprimentoReferencia) &&
+    opcoes.comprimentoReferencia >= 6
+      ? opcoes.comprimentoReferencia
+      : null;
+  const revisao = Boolean(opcoes.revisarGrupos);
   const pixelCount = width * height;
   const gray = new Uint8Array(pixelCount);
   const red = new Uint8Array(pixelCount);
@@ -341,7 +375,7 @@ export function analyzeEggImage(
     green[pixel] = rgba[index + 1];
     blue[pixel] = rgba[index + 2];
     gray[pixel] = Math.round(
-      rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114
+      rgba[index] * 0.299 + rgba[index + 1] * 0.587 + rgba[index + 2] * 0.114,
     );
   }
 
@@ -366,9 +400,15 @@ export function analyzeEggImage(
   const darkPixelLimit = clamp(roi.medianGray * darkFraction, 48, 100);
   const brownMax = 30 + normalizedSensitivity * 0.08;
   const achromaMax = 30 + normalizedSensitivity * 0.08;
-  const localRadius = clamp(Math.round(roi.width / 42), 5, 22);
-  const verticalSpan = clamp(Math.round(roi.width * 0.022), 4, 16);
-  const horizontalSpan = clamp(Math.round(roi.width * 0.016), 3, 12);
+  const localRadius = referencia
+    ? clamp(Math.round(referencia * 0.8), 5, 120)
+    : clamp(Math.round(roi.width / 42), 5, 22);
+  const verticalSpan = referencia
+    ? clamp(Math.round(referencia * 0.65), 4, 100)
+    : clamp(Math.round(roi.width * 0.022), 4, 16);
+  const horizontalSpan = referencia
+    ? clamp(Math.round(referencia * 0.6), 3, 100)
+    : clamp(Math.round(roi.width * 0.016), 3, 12);
   const groovePitch = estimateGroovePitch(gray, width, roi);
 
   const mask = new Uint8Array(pixelCount);
@@ -384,7 +424,9 @@ export function analyzeEggImage(
     for (let x = roi.minX; x <= roi.maxX; x += 1) {
       const pixel = y * width + x;
       if (isBlueInk(red[pixel], green[pixel], blue[pixel])) continue;
-      if (isBrightBackground(red[pixel], green[pixel], blue[pixel], gray[pixel])) {
+      if (
+        isBrightBackground(red[pixel], green[pixel], blue[pixel], gray[pixel])
+      ) {
         continue;
       }
       inspectedPixels += 1;
@@ -394,21 +436,25 @@ export function analyzeEggImage(
       const localMean = boxSum(integral, integralWidth, x1, y1, x2, y2) / area;
       const difference = localMean - gray[pixel];
       const columnMean =
-        boxSum(integral, integralWidth, x, yUp, x, yDown) /
-        (yDown - yUp + 1);
+        boxSum(integral, integralWidth, x, yUp, x, yDown) / (yDown - yUp + 1);
       const verticalGap = columnMean - gray[pixel];
       const leftX = Math.max(roi.minX, x - horizontalSpan);
       const rightX = Math.min(roi.maxX, x + horizontalSpan);
       const horizontalGap =
-        (gray[y * width + leftX] + gray[y * width + rightX]) / 2 -
-        gray[pixel];
+        (gray[y * width + leftX] + gray[y * width + rightX]) / 2 - gray[pixel];
       darkness[pixel] = difference;
       verticalDark[pixel] = verticalGap;
       if (
         gray[pixel] <= darkPixelLimit &&
         gray[pixel] <= roi.medianGray * 0.72 &&
         difference >= contrastThreshold &&
-        horizontalGap >= 10
+        (referencia
+          ? Math.max(
+              horizontalGap,
+              (gray[yUp * width + x] + gray[yDown * width + x]) / 2 -
+                gray[pixel],
+            )
+          : horizontalGap) >= 10
       ) {
         mask[pixel] = 1;
       }
@@ -420,13 +466,18 @@ export function analyzeEggImage(
   const stack = new Int32Array(pixelCount);
   const candidates = [];
   let rawComponents = 0;
-  const minShort = clamp(Math.round(roi.width * 0.0045), 2, 6);
-  const maxLong = clamp(Math.round(roi.width * 0.085), 12, 52);
-  const minimumArea = Math.max(8, Math.round((roi.width * roi.width) / 42_000));
-  const maximumArea = Math.max(
-    70,
-    Math.round((roi.width * roi.width) / 180)
-  );
+  const minShort = referencia
+    ? Math.max(2, Math.round(referencia * 0.1))
+    : clamp(Math.round(roi.width * 0.0045), 2, 6);
+  const maxLong = referencia
+    ? Math.max(12, Math.round(referencia * 1.65))
+    : clamp(Math.round(roi.width * 0.085), 12, 52);
+  const minimumArea = referencia
+    ? Math.max(8, Math.round(referencia * referencia * 0.02))
+    : Math.max(8, Math.round((roi.width * roi.width) / 42_000));
+  const maximumArea = referencia
+    ? referencia * referencia * 4
+    : Math.max(70, Math.round((roi.width * roi.width) / 180));
 
   for (let start = 0; start < pixelCount; start += 1) {
     if (!mask[start]) continue;
@@ -526,7 +577,7 @@ export function analyzeEggImage(
       longSide > maxLong ||
       componentWidth > maxLong ||
       fill < fillMinimo ||
-      componentHeight < componentWidth * 0.8 ||
+      (!referencia && componentHeight < componentWidth * 0.8) ||
       meanDarkness < contrastThreshold * 0.85 ||
       meanGray > darkPixelLimit ||
       meanGray > roi.medianGray * darkFraction ||
@@ -542,6 +593,7 @@ export function analyzeEggImage(
       bemEscuro &&
       minGray <= roi.medianGray * 0.38 &&
       area >= minimumArea * 2 &&
+      (!referencia || longSide >= referencia * 0.7) &&
       area <= maximumArea &&
       longSide <= maxLong * 1.6 &&
       fill >= 0.2 &&
@@ -587,23 +639,21 @@ export function analyzeEggImage(
     mxy /= covNorm;
     const trace = mxx + myy;
     const det = mxx * myy - mxy * mxy;
-    const disc = Math.sqrt(Math.max(0, trace * trace / 4 - det));
+    const disc = Math.sqrt(Math.max(0, (trace * trace) / 4 - det));
     const lambda1 = trace / 2 + disc;
     const lambda2 = Math.max(0.12, trace / 2 - disc);
     const momentAspect = Math.sqrt(lambda1 / lambda2);
     const angle = 0.5 * Math.atan2(2 * mxy, mxx - myy);
     const verticalAligned = Math.abs(Math.sin(angle));
     const riceAspect =
-      momentAspect >= 1.35 && momentAspect <= 4.15
-        ? momentAspect
-        : bboxAspect;
+      momentAspect >= 1.35 && momentAspect <= 4.15 ? momentAspect : bboxAspect;
 
     if (
       !aglomerado &&
       (riceAspect < 1.52 ||
         riceAspect > 3.95 ||
         (bboxAspect < 1.38 && momentAspect < 1.52) ||
-        verticalAligned < 0.5)
+        (!referencia && verticalAligned < 0.5))
     ) {
       const veryDark =
         minGray <= roi.medianGray * 0.38 &&
@@ -623,12 +673,21 @@ export function analyzeEggImage(
       }
     }
 
+    if (
+      referencia &&
+      (longSide > referencia * 1.2 ||
+        shortSide > referencia * 0.8 ||
+        area > referencia * referencia * 0.39)
+    )
+      aglomerado = true;
+
     const woodLike =
       !bemEscuro && meanBrown > brownMax && meanAchroma > achromaMax;
     if (woodLike) continue;
-    if (nucleoSobreFundo(gray, width, height, minX, maxX, minY, maxY) > 0.22) continue;
+    if (nucleoSobreFundo(gray, width, height, minX, maxX, minY, maxY) > 0.22)
+      continue;
 
-    if (groovePitch >= 6) {
+    if (groovePitch >= 6 && (!referencia || groovePitch > referencia * 0.7)) {
       let periodicHits = 0;
       let periodicSamples = 0;
       const sampleY = clamp(Math.round(cy), roi.minY, roi.maxY);
@@ -674,15 +733,17 @@ export function analyzeEggImage(
     });
   }
 
-  let filtered = suppressOverlapping(candidates).sort(
-    (left, right) => right.score - left.score
+  let filtered = suppressOverlapping(candidates, referencia, revisao).sort(
+    (left, right) => right.score - left.score,
   );
   if (filtered.length > 8) {
     const bestScore = filtered[0]?.score ?? 0;
-    const scoreFloor = Math.max(0.32, bestScore - 0.30);
+    const scoreFloor = Math.max(0.32, bestScore - 0.3);
     filtered = filtered.filter((candidate) => candidate.score >= scoreFloor);
   }
-  filtered = dividirAglomerados(filtered);
+  if (!revisao) filtered = dividirAglomerados(filtered);
+  // No laboratório, uma mancha agrupada permanece uma região pendente.
+  // Não fabrica ovos dividindo área ou comprimento em partes iguais.
   if (filtered.length > MAX_CANDIDATES) {
     filtered = filtered.slice(0, MAX_CANDIDATES);
   }
@@ -700,7 +761,8 @@ export function analyzeEggImage(
   if (filtered.length >= MAX_CANDIDATES) {
     warning = `Contagem atingiu o limite técnico de ${MAX_CANDIDATES} ovos. Verifique se a palheta possui sujeiras ou reduza a sensibilidade.`;
   } else if (textureDominated) {
-    warning = "Palheta com textura ou ranhuras muito acentuadas. Revise os anéis marcados ou reduza a sensibilidade se necessário.";
+    warning =
+      "Palheta com textura ou ranhuras muito acentuadas. Revise os anéis marcados ou reduza a sensibilidade se necessário.";
   } else if (filtered.length >= SUSPICIOUS_CANDIDATE_COUNT) {
     warning = `Contagem incomum (${filtered.length}+ candidatos). Confira se a palheta esta suja ou a foto tem muito ruido antes de salvar.`;
   }
@@ -717,7 +779,7 @@ export function analyzeEggImage(
 /**
  * Calcula uma pontuação de confiança operacional (0 a 100%) da contagem automática.
  *
- * @param {{ candidates: Array, suspicious: boolean, warning?: string, inspectedPixels: number }} analysis 
+ * @param {{ candidates: Array, suspicious: boolean, warning?: string, inspectedPixels: number }} analysis
  * @returns {number}
  */
 export function calculateEggConfidence(analysis) {

@@ -1,3 +1,4 @@
+import { apiCampanhas } from './campanhas.js';
 // GPS OVITRAMPAS - Worker API
 // Espelha o contrato ja consumido pelo front (src/lib/storage.js):
 // POST /api/sync recebe { traps: [...], readings: [...] } no formato exato
@@ -30,7 +31,7 @@ function semDadosDeMorador(trap) {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS_HEADERS },
   });
 }
 
@@ -416,6 +417,14 @@ export default {
     const path = url.pathname;
 
     try {
+      if (path === "/api/campanhas" || path.startsWith("/api/campanhas/")) {
+        if (!equipeAutorizada(request, env)) return json({message:"Entre com nome e senha da equipe."},401);
+        try { return await apiCampanhas(request,env,json); }
+        catch(error) {
+          if (/no such table/i.test(String(error))) return json({message:"A estrutura do novo ciclo ainda precisa ser instalada no serviço."},503);
+          throw error;
+        }
+      }
       if (path === "/api/agents/heartbeat" && request.method === "POST") {
         return await handleAgentHeartbeat(request, env);
       }

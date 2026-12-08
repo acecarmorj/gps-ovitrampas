@@ -6,6 +6,7 @@ export function SeletorCampanha({
   campanhaAtiva = CICLO_ID_ANTERIOR,
   campanhaHistorica = null,
   incluirHistorico = false,
+  somenteHistorico = false,
   onMudarCampanha,
   tamanho = 'normal', // 'compacto' | 'normal'
   mostrarDescricao = false,
@@ -56,6 +57,7 @@ export function SeletorCampanha({
         <span>Set/2026</span>
       </button>
 
+      {!somenteHistorico && <>
       {/* Botão Novo Ciclo (Atual) */}
       <button
         type="button"
@@ -76,6 +78,7 @@ export function SeletorCampanha({
         <span>Novo Ciclo</span>
         {!isCompact && <span className="text-[10px] text-emerald-200 font-medium hidden sm:inline">(2026/2027)</span>}
       </button>
+      </>}
     </div>
   );
 }

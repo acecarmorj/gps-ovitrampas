@@ -1,3 +1,4 @@
+import { LaboratorioFila } from './LaboratorioFila';
 import { getAgente, temAcessoEquipe } from '../../lib/acessoEquipe';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -23,12 +24,15 @@ import { FotosSalvasScreen } from './FotosSalvasScreen';
 import { faixaDeOvos } from '../../lib/mapaPoligonos';
 import { Calendar } from 'lucide-react';
 
-export function LaboratorioScreen({
+function LaboratorioLegado({
   armadilhas = [],
   armadilhaPreSelecionada = null,
   onLeituraConcluida,
   campanhaAtiva,
-  onMudarCampanha
+  onMudarCampanha,
+  campanhaNova = null,
+  leiturasCampanha = [],
+  salvarLeituraCampanha
 }) {
   const fileInputRef = useRef(null);
 
@@ -60,8 +64,8 @@ export function LaboratorioScreen({
   const [historicoLeituras, setHistoricoLeituras] = useState([]);
 
   useEffect(() => {
-    setHistoricoLeituras(getLeituras());
-  }, []);
+    setHistoricoLeituras(campanhaNova ? leiturasCampanha : getLeituras());
+  }, [campanhaNova, leiturasCampanha]);
 
   // Armadilha pré-selecionada (se veio do mapa)
   useEffect(() => {
@@ -119,18 +123,19 @@ export function LaboratorioScreen({
     const armadilhaEncontrada = armadilhas.some(
       (a) => a.id === armadilhaId || (a.numero && a.numero.toLowerCase() === numeroDigitadoNucleo)
     );
+    if (!armadilhaEncontrada && campanhaNova) { alert("Selecione uma armadilha com palheta recolhida nesta campanha."); return; }
     if (!armadilhaEncontrada) {
       const prosseguirSemMatch = window.confirm(
         `⚠️ Não encontrei nenhuma OV-${numeroArmadilha.trim().replace(/^OV[-_ ]*/i, '')} cadastrada.\n\nSe salvar assim mesmo, esta leitura NÃO vai atualizar a contagem de ovos de nenhuma armadilha - vai ficar "solta".\n\nConfira o número antes de continuar. Deseja salvar mesmo assim?`
       );
-      if (!prosseguirSemMatch) {
+      if (campanhaNova || !prosseguirSemMatch) {
         return;
       }
     }
 
     setSalvando(true);
     try {
-      const nova = await registrarLeituraLaboratorio({
+      const nova = await (salvarLeituraCampanha || registrarLeituraLaboratorio)({
         armadilhaId: armadilhaId || null,
         numeroArmadilha: numeroArmadilha.trim(),
         numeroPalheta: numeroPalheta.trim() || 'P-01',
@@ -143,7 +148,7 @@ export function LaboratorioScreen({
 
       playSuccessSound();
       setSucessoMsg(`Leitura salva! OV-${nova.numeroArmadilha} (${nova.numeroPalheta}): ${nova.ovos} ovos (${nova.positiva ? 'Positiva' : 'Negativa'}).`);
-      setHistoricoLeituras(getLeituras());
+      setHistoricoLeituras(campanhaNova ? leiturasCampanha : getLeituras());
 
       // Reset. Limpa TAMBEM numero/id da armadilha e da palheta - sem isso,
       // apertar salvar de novo por engano (ou duplo toque) grava outra
@@ -164,7 +169,7 @@ export function LaboratorioScreen({
         setSucessoMsg(null);
       }, 4000);
     } catch (err) {
-      alert('Erro ao salvar a leitura.');
+      alert(err.message || 'Erro ao salvar a leitura.');
     } finally {
       setSalvando(false);
     }
@@ -257,6 +262,8 @@ export function LaboratorioScreen({
             {/* FORMULÁRIO RÁPIDO DE PALHETAS */}
             <form onSubmit={handleSalvar} className="bg-white border border-slate-200/90 rounded-3xl p-4 shadow-sm space-y-3.5">
               
+              {campanhaNova && <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-sm"><strong>{campanhaNova.nome}</strong><p className="text-xs mt-1">Selecione a armadilha e a palheta recolhida. Resultados antigos ficam no administrador.</p></div>}
+              {!campanhaNova && <>
               {/* SELEÇÃO DO CICLO EPIDEMIOLÓGICO */}
               <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -303,6 +310,7 @@ export function LaboratorioScreen({
                 </div>
               </div>
 
+              </>}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-black uppercase tracking-wider text-slate-600 mb-1">
@@ -320,7 +328,7 @@ export function LaboratorioScreen({
                       );
                       if (match) {
                         setArmadilhaId(match.id);
-                        if (match.palheta) setNumeroPalheta(match.palheta);
+                        if (match.palhetaRecolhida || match.palheta) setNumeroPalheta(match.palhetaRecolhida || match.palheta);
                       } else {
                         // SEM ISSO: tocar num atalho (fixa armadilhaId) e depois
                         // editar o numero pra outro que nao tem atalho mantinha o
@@ -357,7 +365,7 @@ export function LaboratorioScreen({
                     Atalhos de armadilhas:
                   </span>
                   <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                    {armadilhas.slice(0, 8).map((arm) => (
+                    {armadilhas.map((arm) => (
                       <button
                         key={arm.id}
                         type="button"
@@ -518,6 +526,7 @@ export function LaboratorioScreen({
                   </h2>
                 </div>
 
+                {!campanhaNova && <>
                 {/* Filtro por ciclo */}
                 <div className="flex items-center gap-1 text-[10px] font-bold">
                   <button
@@ -554,6 +563,7 @@ export function LaboratorioScreen({
                     Ano Passado ({historicoLeituras.filter((l) => classificarCampanhaLeitura(l) === CICLO_ID_ANTERIOR).length})
                   </button>
                 </div>
+                </>}
               </div>
 
               {historicoLeituras.filter((l) => filtroCicloHistorico === 'todos' || classificarCampanhaLeitura(l) === filtroCicloHistorico).length === 0 ? (
@@ -580,7 +590,7 @@ export function LaboratorioScreen({
                                   : 'bg-amber-50 text-amber-800 border-amber-300'
                               }`}
                             >
-                              {ehNovo ? 'Novo Ciclo' : 'Ano Passado'}
+                              {campanhaNova ? campanhaNova.nome : ehNovo ? 'Novo Ciclo' : 'Ano Passado'}
                             </span>
                             {leit.laudoAuditoria?.ia && (
                               <span className="text-[9px] font-extrabold text-slate-700 bg-white border border-slate-300 px-1.5 py-0.2 rounded-full">
@@ -626,8 +636,12 @@ export function LaboratorioScreen({
       />
 
       {mostrarFotosSalvas && (
-        <FotosSalvasScreen onFechar={() => setMostrarFotosSalvas(false)} />
+        <FotosSalvasScreen leituras={campanhaNova ? leiturasCampanha : null} onFechar={() => setMostrarFotosSalvas(false)} />
       )}
     </div>
   );
+}
+
+export function LaboratorioScreen(props) {
+  return props.campanhaNova ? <LaboratorioFila {...props}/> : <LaboratorioLegado {...props}/>;
 }

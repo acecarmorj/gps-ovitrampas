@@ -30,11 +30,11 @@ function bairroDe(a) {
 
 /** Junta A e B por armadilha e resume por bairro. */
 export function montarEstrategia(A = [], B = [], prefixo = 'P') {
-  const porB = new Map(B.map((b) => [String(b.numero), b]));
+  const porB = new Map(B.map((b) => [Number(b.numero), b]));
   const cod = (a) => `${prefixo}-${String(a.numero).padStart(2, '0')}`;
 
   const armadilhas = A.map((a) => {
-    const b = porB.get(String(a.numero));
+    const b = porB.get(Number(a.numero));
     const oA = temLeitura(a) ? Number(a.ultimosOvos) : null;
     const oB = b && temLeitura(b) ? Number(b.ultimosOvos) : null;
     const max = oA === null && oB === null ? null : Math.max(oA ?? -1, oB ?? -1);
@@ -62,7 +62,7 @@ export function montarEstrategia(A = [], B = [], prefixo = 'P') {
     const pares = lista.filter((t) => t.oA !== null && t.oB !== null);
     const somaA = pares.reduce((s, t) => s + t.oA, 0);
     const somaB = pares.reduce((s, t) => s + t.oB, 0);
-    let tendencia = 'Aguardando B';
+    let tendencia = lista.some((t) => t.oA !== null) ? 'Aguardando B' : 'Aguardando leitura';
     if (pares.length) tendencia = somaB > somaA ? `Elevação (+${somaB - somaA} ovos)` : somaB < somaA ? `Queda (${somaB - somaA} ovos)` : 'Estável';
     const faixa = faixaDeOvos(pior ? pior.max : null);
     return { nome, total: lista.length, pior, faixa, tendencia, elevacao: pares.length > 0 && somaB > somaA, pendentesB: lista.filter((t) => t.oB === null).length };
@@ -72,9 +72,9 @@ export function montarEstrategia(A = [], B = [], prefixo = 'P') {
   const focos = armadilhas
     .filter((t) => t.max !== null && t.max > 50)
     .sort((x, y) => y.max - x.max);
-  const pendentesB = armadilhas.filter((t) => t.oB === null).length;
+  const pendentesA = armadilhas.filter((t) => t.oA === null).length; const pendentesB = armadilhas.filter((t) => t.oB === null).length;
 
-  return { armadilhas, bairros, focos, pendentesB, totalArmadilhas: armadilhas.length };
+  return { armadilhas, bairros, focos, pendentesA, pendentesB, totalArmadilhas: armadilhas.length };
 }
 
 function texto(doc, t, x, y, { size = 9, bold = false, cor = PRETO, max, align = 'left' } = {}) {
@@ -214,7 +214,7 @@ export function adicionarPaginasEstrategia(doc, ctx) {
           ? `Priorizar os bairros com elevação do Ciclo A para o Ciclo B: ${elevados.join(', ')}.`
           : 'Acompanhar a tendência dos bairros assim que as palhetas do Ciclo B forem concluídas.',
         e.pendentesB
-          ? `Concluir no laboratório a leitura das ${e.pendentesB} palhetas do Ciclo B ainda pendentes e atualizar os relatórios.`
+          ? (e.pendentesA ? `Concluir no laboratório a leitura das palhetas pendentes (${e.pendentesA} do Ciclo A e ${e.pendentesB} do Ciclo B) e atualizar os relatórios.` : `Concluir no laboratório a leitura das ${e.pendentesB} palhetas do Ciclo B ainda pendentes e atualizar os relatórios.`)
           : 'Ciclo B completo: atualizar os relatórios e comparar com o Ciclo A.',
         'Medidas de controle (NT MS 3/2025, item 4.30): controle mecânico de depósitos (gestão de resíduos sólidos e manutenção de reservatórios), vistoria e larvicida em depósitos de água A1/A2 quando aplicável, e inseticida residual em pontos estratégicos e imóveis especiais.',
         'Nebulização com Ultra Baixo Volume somente mediante notificação de casos, para bloqueio de transmissão.'

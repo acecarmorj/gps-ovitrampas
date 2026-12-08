@@ -361,7 +361,7 @@ export function desenharMapaELegenda(doc, subset, gruposSub, my, mh, opts = {}) 
   doc.text(texto, lx, ly);
 }
 
-export async function gerarPdfMapaCalor({ armadilhas = [], grupos = [], metricas, ciclo, territorioLabel, fundo = 'vetorial', secoes, estilo = 'nevoeiro', rotulos = null, isDemo = false }) {
+export async function gerarPdfMapaCalor({ armadilhas = [], grupos = [], metricas, ciclo, territorioLabel, fundo = 'vetorial', secoes, estilo = 'nevoeiro', rotulos = null, isDemo = false, rotuloCampanha = '' }) {
   const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const autoTable = autoTableMod.default || autoTableMod.autoTable;
   const timbres = await carregarTimbresOficiais().catch(() => ({}));
@@ -392,7 +392,7 @@ export async function gerarPdfMapaCalor({ armadilhas = [], grupos = [], metricas
   doc.setFontSize(9);
   doc.setTextColor(...CINZA);
   doc.text(
-    `Prefeitura Municipal de Carmo/RJ · Vigilância Entomológica · Ovitrampas · ${rotCiclo(ciclo)} · ${territorioLabel}`,
+    `Prefeitura Municipal de Carmo/RJ · Vigilância Entomológica · Ovitrampas · ${rotuloCampanha ? `${rotuloCampanha} · ` : ''}${rotCiclo(ciclo)} · ${territorioLabel}`,
     xTexto,
     18.5
   );

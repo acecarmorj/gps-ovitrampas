@@ -1,0 +1,739 @@
+.ciclo-page {
+  height: 100%;
+  overflow: auto;
+  background: #f5f7f8;
+  color: #102e2b;
+  font-family: Inter, system-ui, sans-serif;
+}
+.ciclo-wrap {
+  max-width: 920px;
+  margin: auto;
+  padding: 20px 16px 80px;
+}
+.ciclo-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #55706b;
+}
+.ciclo-title {
+  font-size: 25px;
+  font-weight: 850;
+  line-height: 1.2;
+  margin: 5px 0 8px;
+}
+.ciclo-muted {
+  font-size: 13px;
+  color: #61736f;
+  line-height: 1.5;
+}
+.ciclo-card {
+  background: white;
+  border: 1px solid #dce6e2;
+  border-radius: 20px;
+  padding: 20px;
+  margin: 14px 0;
+  box-shadow: 0 3px 10px #163b2c04;
+}
+.ciclo-focus {
+  border: 2px solid #78bca9;
+}
+.ciclo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ciclo-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid #ccdcd6;
+  background: #fff;
+  font-weight: 750;
+  font-size: 13px;
+  cursor: pointer;
+  color: #153b31;
+}
+.ciclo-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ciclo-primary {
+  background: #105b46;
+  border-color: #105b46;
+  color: white;
+}
+.ciclo-confirm {
+  width: 100%;
+  min-height: 68px;
+  font-size: 17px;
+  margin-top: 16px;
+}
+.ciclo-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  background: #e5ece8;
+  border-radius: 15px;
+  margin: 16px 0;
+}
+.ciclo-tabs button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  min-height: 44px;
+  padding: 10px 5px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #536b62;
+}
+.ciclo-tabs button[aria-selected="true"] {
+  background: white;
+  color: #134c3b;
+  box-shadow: 0 2px 4px #163b2c12;
+}
+.ciclo-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 16px 0;
+}
+.ciclo-stat {
+  padding: 14px 10px;
+  border: 1px solid #dce6e2;
+  background: white;
+  border-radius: 15px;
+}
+.ciclo-stat strong {
+  display: block;
+  font-size: 25px;
+  line-height: 1.2;
+}
+.ciclo-stat span {
+  font-size: 11px;
+  color: #60756c;
+}
+.ciclo-pill {
+  display: inline-block;
+  border-radius: 9px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 750;
+  background: #e6f4ec;
+  color: #176544;
+}
+.ciclo-warning {
+  background: #fff4dc;
+  color: #825709;
+  border: 1px solid #ebd6a7;
+}
+.ciclo-error {
+  background: #fff0ee;
+  color: #963c32;
+  border: 1px solid #e9c4bf;
+}
+.ciclo-info {
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 12px 0;
+}
+.ciclo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.ciclo-point {
+  text-align: left;
+  display: block;
+  padding: 13px;
+  border: 1px solid #dbe7e0;
+  border-radius: 13px;
+  background: white;
+  min-height: 80px;
+  cursor: pointer;
+}
+.ciclo-point[aria-pressed="true"] {
+  border: 2px solid #105b46;
+  background: #f0f9f4;
+}
+.ciclo-point strong {
+  display: block;
+  font-size: 15px;
+}
+.ciclo-point small {
+  font-size: 11px;
+  color: #5b7267;
+  display: block;
+  margin-top: 4px;
+}
+.ciclo-page input:not([type="checkbox"]),
+.ciclo-page select,
+.ciclo-page textarea {
+  border: 1px solid #cbdcd2;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 10px;
+  background: #fff;
+  color: #163f2f;
+  font-size: 15px;
+  max-width: 100%;
+}
+.ciclo-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 750;
+  margin: 12px 0 6px;
+}
+.ciclo-page :focus-visible {
+  outline: 3px solid #51a58b;
+  outline-offset: 3px;
+}
+.ciclo-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+.ciclo-check input {
+  height: 20px;
+  width: 20px;
+}
+.ciclo-map,
+.ciclo-map.leaflet-container {
+  height: 360px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid #cdded4;
+}
+.ciclo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.ciclo-table th,
+.ciclo-table td {
+  text-align: left;
+  border-bottom: 1px solid #e4ece7;
+  padding: 11px 8px;
+  white-space: nowrap;
+}
+.ciclo-table th {
+  color: #65776d;
+}
+.ciclo-step {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  font-size: 13px;
+  border-bottom: 1px solid #edf2ee;
+}
+.ciclo-step i {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #b9c9c0;
+}
+.ciclo-step[data-done="true"] i {
+  background: #20815f;
+}
+.ciclo-numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  text-align: center;
+}
+.ciclo-numbers strong {
+  display: block;
+  font-size: 25px;
+}
+.ciclo-numbers span {
+  font-size: 12px;
+  color: #617367;
+}
+.ciclo-empty {
+  text-align: center;
+  padding: 45px 20px;
+  color: #5a7065;
+}
+.ciclo-page progress {
+  width: 100%;
+  accent-color: #105b46;
+  margin-top: 8px;
+}
+.ciclo-link {
+  color: #12654b;
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: underline;
+}
+.ciclo-adminnav {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  background: white;
+  border-bottom: 1px solid #dce5df;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+@media (min-width: 760px) {
+  .ciclo-maincols {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+  }
+  .ciclo-title {
+    font-size: 30px;
+  }
+  .ciclo-map,
+  .ciclo-map.leaflet-container {
+    height: 470px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Barra de sincronização do campo (fixa no topo da rolagem). */
+.campo-sync {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -8px -4px 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 2px solid;
+  font-size: 16px;
+  line-height: 1.3;
+  box-shadow: 0 4px 12px #0a2a2218;
+  text-align: left;
+}
+.campo-sync strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 850;
+}
+.campo-sync small {
+  display: block;
+  font-size: 14px;
+  margin-top: 2px;
+}
+.campo-sync .ciclo-button {
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 800;
+  padding: 10px 18px;
+  flex-shrink: 0;
+}
+.campo-sync-ok {
+  background: #e4f4e9;
+  border-color: #7fc49d;
+  color: #0f4a31;
+}
+.campo-sync-aviso {
+  background: #fff4dc;
+  border-color: #e3bd63;
+  color: #6b4706;
+}
+.campo-sync-erro {
+  background: #fff0ee;
+  border-color: #d9877d;
+  color: #8a2f25;
+}
+
+/* Campo: botões, textos e áreas de toque maiores (só em /campo; admin e laboratório não mudam). */
+.campo-grande .ciclo-wrap {
+  padding-top: 12px;
+}
+.campo-grande .ciclo-muted {
+  font-size: 15px;
+}
+.campo-grande .ciclo-eyebrow {
+  font-size: 13px;
+}
+.campo-grande .ciclo-title {
+  font-size: 28px;
+}
+.campo-grande .campo-endereco {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.3;
+  margin: 4px 0;
+}
+.campo-grande .ciclo-button {
+  min-height: 56px;
+  font-size: 16px;
+  padding: 12px 18px;
+  border-radius: 14px;
+}
+.campo-grande .ciclo-confirm {
+  min-height: 84px;
+  font-size: 20px;
+  font-weight: 850;
+  border-radius: 16px;
+}
+.campo-grande .ciclo-tabs {
+  gap: 8px;
+  padding: 6px;
+  border-radius: 16px;
+}
+.campo-grande .ciclo-tabs button {
+  min-height: 56px;
+  font-size: 16px;
+}
+.campo-grande .ciclo-stat strong {
+  font-size: 28px;
+}
+.campo-grande .ciclo-stat span {
+  font-size: 13px;
+}
+.campo-grande .ciclo-pill {
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.campo-grande .ciclo-info {
+  font-size: 15px;
+}
+.campo-grande .ciclo-point {
+  min-height: 104px;
+  padding: 14px;
+}
+.campo-grande .ciclo-point strong {
+  font-size: 18px;
+}
+.campo-grande .ciclo-point small {
+  font-size: 13px;
+}
+.campo-grande .ciclo-label {
+  font-size: 14px;
+}
+.campo-grande.ciclo-page input:not([type="checkbox"]),
+.campo-grande.ciclo-page select,
+.campo-grande.ciclo-page textarea {
+  min-height: 56px;
+  font-size: 17px;
+  padding: 12px 14px;
+}
+.campo-grande .ciclo-check {
+  font-size: 16px;
+  padding: 14px 0;
+  min-height: 56px;
+}
+.campo-grande .ciclo-check input {
+  height: 28px;
+  width: 28px;
+}
+.campo-grande .ciclo-link {
+  font-size: 16px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+}
+.campo-grande details > summary,
+.campo-grande .campo-summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.campo-grande details .ciclo-button {
+  width: 100%;
+}
+.campo-grande .ciclo-numbers strong {
+  font-size: 30px;
+}
+.campo-grande .ciclo-numbers span {
+  font-size: 14px;
+}
+.campo-grande .ciclo-step {
+  font-size: 15px;
+}
+
+/* Celular: mantém o botão principal na primeira tela, mesmo com a barra de envio e os tamanhos maiores. */
+@media (max-width: 759px) {
+  .campo-sync {
+    padding: 8px 14px;
+    margin-bottom: 8px;
+  }
+  .campo-sync strong {
+    font-size: 16px;
+  }
+  .campo-sync-ok {
+    gap: 8px;
+  }
+  .campo-sync-ok > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+  .campo-sync-ok small {
+    margin-top: 0;
+  }
+  .campo-grande .ciclo-title {
+    font-size: 22px;
+    margin: 2px 0 4px;
+  }
+  .campo-grande .campo-endereco {
+    font-size: 18px;
+  }
+  .campo-grande .ciclo-wrap > p.ciclo-muted {
+    font-size: 14px;
+    margin: 0;
+  }
+  .campo-grande .ciclo-stats {
+    margin: 10px 0;
+    gap: 6px;
+  }
+  .campo-grande .ciclo-stat {
+    padding: 8px 10px;
+  }
+  .campo-grande .ciclo-stat strong {
+    font-size: 24px;
+  }
+  .campo-grande .ciclo-stat span {
+    font-size: 12px;
+  }
+  .campo-grande .ciclo-tabs {
+    margin: 10px 0;
+  }
+  .campo-grande .ciclo-tabs button {
+    min-height: 52px;
+    font-size: 15px;
+  }
+  .campo-grande .ciclo-card {
+    padding: 16px;
+    margin: 10px 0;
+  }
+  .campo-grande .ciclo-confirm {
+    margin-top: 12px;
+  }
+}
+
+.ciclo-map-wrap {
+  position: relative;
+  margin-bottom: 12px;
+}
+.ciclo-map-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 450;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ciclo-map-controls .ciclo-button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 13px;
+  box-shadow: 0 2px 6px #00000024;
+}
+.ciclo-map-controls .ciclo-button[aria-pressed="true"] {
+  background: #105b46;
+  border-color: #105b46;
+  color: white;
+}
+.ciclo-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #4f665d;
+  font-weight: 600;
+}
+.ciclo-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ciclo-map-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.campo-pill-agente {
+  background: #e9eff6;
+  color: #1c4470;
+}
+.campo-status-ok {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.campo-btn-rota {
+  margin-top: 8px;
+  text-decoration: none;
+  min-height: 44px !important;
+  font-size: 14px !important;
+  padding: 8px 14px !important;
+  background: #f3f7f5;
+}
+.campo-etapa-instalar {
+  background: #e6f4ec;
+  color: #105b46;
+}
+.campo-etapa-trocar {
+  background: #e5effb;
+  color: #1d4ed8;
+}
+.campo-etapa-retirar {
+  background: #fbece7;
+  color: #9a3412;
+}
+.campo-btn-trocar {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+.campo-btn-retirar {
+  background: #9a3412;
+  border-color: #9a3412;
+}
+.campo-chips {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.campo-chips-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.campo-chip {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #cbdcd5;
+  background: #f8fbf9;
+  color: #153b31;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  line-height: 1.25;
+}
+.campo-chip[aria-pressed="true"] {
+  background: #105b46;
+  border-color: #105b46;
+  color: #ffffff;
+}
+.campo-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.campo-visitas-lista {
+  margin-top: 14px;
+  border-top: 1px solid #e4ece7;
+  padding-top: 8px;
+}
+.campo-visita-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid #edf2ee;
+}
+.campo-visita-item strong,
+.campo-visita-item small {
+  display: block;
+}
+.campo-visita-item strong {
+  font-size: 14px;
+}
+@media (min-width: 760px) {
+  .campo-chips:not(.campo-chips-3) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.campo-novo-endereco-resumo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #e4f4e9;
+  border-color: #9ed0b0;
+  color: #103b2a;
+}
+.campo-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(16, 46, 43, 0.56);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  overflow-y: auto;
+}
+.campo-modal {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 18px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+.campo-gps-ok {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #eaf5ef;
+  border-color: #b7dec7;
+}
+.campo-modal-form input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 16px;
+}
+@media (min-width: 600px) {
+  .campo-modal-backdrop {
+    align-items: center;
+  }
+}
+.campo-btn-mapa-toggle {
+  width: 100%;
+  min-height: 52px;
+  margin: 14px 0 8px;
+  font-size: 15px;
+  font-weight: 800;
+  border-radius: 15px;
+}
+.campo-ovos-secao {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #dfe9e4;
+}
+.campo-chips-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 760px) {
+  .campo-chips-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

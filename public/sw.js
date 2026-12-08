@@ -1,118 +1,92 @@
-// Service Worker GPS Ovitrampas Carmo-RJ
-// Suporte 100% Offline para App, Fichas e Mapas de Satélite/Ruas
-// Áreas sem sinal de operadora: Córrego da Prata, Porto Velho do Cunha e Usina Light
-
-const CACHE_SHELL = 'ovitrampas-shell-v43';
-const CACHE_TILES = 'ovitrampas-tiles-v1';
-
-// Domínios de tiles de mapas para cache offline persistente
+const CACHE_SHELL = "ovitrampas-shell-v49";
+const CACHE_TILES = "ovitrampas-tiles-v1";
 const MAP_DOMAINS = [
-  'server.arcgisonline.com',
-  'services.arcgisonline.com',
-  'tile.openstreetmap.org',
-  'basemaps.cartocdn.com',
-  'cartodb-basemaps'
+  "server.arcgisonline.com",
+  "services.arcgisonline.com",
+  "tile.openstreetmap.org",
+  "basemaps.cartocdn.com",
 ];
-
-self.addEventListener('install', (event) => {
+self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_SHELL).then((cache) =>
-      cache.addAll([
-        '/',
-        '/index.html',
-        '/FICHA_DE_CAMPO_IMPRESSA_AGENTE_OVITRAMPAS.pdf',
-        '/GUIA_DE_CAMPO_PRANCHETA_1_PAGINA.pdf',
-        '/PLANO_DE_ACAO_OPERACIONAL_OVITRAMPAS_CARMO_RJ.pdf',
-        '/TABELA_COORDENADAS_OVITRAMPAS_CONTA_OVOS_CARMO_RJ.pdf'
-      ]).catch(() => {})
-    )
+    (async () => {
+      const cache = await caches.open(CACHE_SHELL),
+        response = await fetch("/index.html", { cache: "reload" });
+      if (!response.ok) throw new Error("Shell indisponível");
+      const html = await response.clone().text();
+      await cache.put("/index.html", response.clone());
+      await cache.put("/", response);
+      const paths = [...html.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+        .map((m) => m[1])
+        .filter((p) => p.startsWith("/"));
+      await cache.addAll([...new Set(paths)]);
+    })(),
   );
 });
-
-self.addEventListener('activate', (event) => {
+self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.map((k) => {
-          if (k !== CACHE_SHELL && k !== CACHE_TILES) {
-            return caches.delete(k);
-          }
-        })
-      )
-    ).then(() => self.clients.claim())
+    (async () => {
+      for (const key of await caches.keys())
+        if (key.startsWith("ovitrampas-shell-") && key !== CACHE_SHELL)
+          await caches.delete(key);
+      await self.clients.claim();
+    })(),
   );
 });
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-
-  // 1. REQUISIÇÕES DE TILES DE MAPA (ARCGIS / OPENSTREETMAP) - CACHE-FIRST COM OFFLINE SEGURO
-  const isMapTile = MAP_DOMAINS.some((d) => url.hostname.includes(d));
-  if (isMapTile) {
+self.addEventListener("fetch", (event) => {
+  const request = event.request,
+    url = new URL(request.url);
+  if (request.method !== "GET") return;
+  if (MAP_DOMAINS.includes(url.hostname)) {
     event.respondWith(
-      caches.open(CACHE_TILES).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) {
-          return cached;
-        }
+      (async () => {
+        const cache = await caches.open(CACHE_TILES),
+          cached = await cache.match(request);
+        if (cached) return cached;
+        const res = await fetch(request);
+        if (res.ok) event.waitUntil(cache.put(request, res.clone()));
+        return res;
+      })(),
+    );
+    return;
+  }
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/"))
+    return;
+  if (request.mode === "navigate") {
+    event.respondWith(
+      (async () => {
         try {
-          const networkRes = await fetch(request);
-          if (networkRes && networkRes.ok) {
-            cache.put(request, networkRes.clone());
-          }
-          return networkRes;
-        } catch (err) {
-          // Se estiver sem internet e não tiver tile, retorna resposta vazia amigável
-          return new Response('', { status: 200, headers: { 'Content-Type': 'image/png' } });
+          const response = await fetch(request);
+          if (response.ok)
+            event.waitUntil(
+              caches
+                .open(CACHE_SHELL)
+                .then((cache) => cache.put("/", response.clone())),
+            );
+          return response;
+        } catch {
+          const cache = await caches.open(CACHE_SHELL);
+          return (
+            (await cache.match("/")) ||
+            (await cache.match("/index.html")) ||
+            new Response(
+              "Abra o aplicativo com internet antes de sair para o campo.",
+              { status: 503 },
+            )
+          );
         }
-      })
+      })(),
     );
     return;
   }
-
-  // 2. APENAS RECURSOS DA MESMA ORIGEM DAQUI EM DIANTE
-  if (!request.url.startsWith(self.location.origin)) return;
-
-  // 3. NAVEGAÇÃO ENTRE ROTAS (/campo, /acao, /plano, /mapa...)
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          caches.open(CACHE_SHELL).then((cache) => cache.put('/', res.clone()));
-          return res;
-        })
-        .catch(() => caches.match('/') || caches.match('/index.html'))
-    );
-    return;
-  }
-
-  // 4. DEMAIS RECURSOS DO APP (JS, CSS, PDFS, IMAGENS)
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) {
-        // Atualiza em segundo plano se houver conexão
-        fetch(request)
-          .then((res) => {
-            if (res && res.ok) {
-              caches.open(CACHE_SHELL).then((cache) => cache.put(request, res));
-            }
-          })
-          .catch(() => {});
-        return cached;
-      }
-      return fetch(request)
-        .then((res) => {
-          if (res && res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_SHELL).then((cache) => cache.put(request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-    })
+    (async () => {
+      const cache = await caches.open(CACHE_SHELL),
+        cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) event.waitUntil(cache.put(request, response.clone()));
+      return response;
+    })(),
   );
 });

@@ -9,6 +9,7 @@ import { mesclarCiclos, coresDosBairros, metricasAmbas, idvDe } from './mapaPoli
 import { faixaDeOvos, temLeitura } from './mapaPoligonos';
 import { temAcessoEquipe } from './acessoEquipe';
 import { carregarTimbresOficiais, PROPORCAO_BRASAO_CARMO } from './timbresOficiais';
+import { prepararDadosCampanhaParaPdf } from './pdfRelatorioSesRjLimpo';
 
 import { aplicarMarcaDaguaDemo } from './pdfWatermarkDemo';
 import trapsOficiaisJson from './trapsOficiaisCarmo.json';
@@ -31,10 +32,12 @@ export async function gerarRelatorioEntomologicoLimpo(armadilhas = [], todasLeit
   const equipe = temAcessoEquipe() || isDemo;
 
   const campanha = opcoes.campanha || opcoes.anoCiclo;
-  const A = adaptarArmadilhasParaCiclo(armadilhas, todasLeituras, CICLO_SEMANA_1, campanha);
-  const B = adaptarArmadilhasParaCiclo(armadilhas, todasLeituras, CICLO_SEMANA_2, campanha);
-  const porNumA = new Map(A.map((a) => [String(a.numero), a]));
-  const porNumB = new Map(B.map((b) => [String(b.numero), b]));
+  const ehCampanhaAnterior = !campanha || campanha === '2025_2026';
+  const { armadilhasLimpa, leiturasLimpa } = prepararDadosCampanhaParaPdf(armadilhas, todasLeituras, campanha);
+  const A = adaptarArmadilhasParaCiclo(armadilhasLimpa, leiturasLimpa, CICLO_SEMANA_1, campanha);
+  const B = adaptarArmadilhasParaCiclo(armadilhasLimpa, leiturasLimpa, CICLO_SEMANA_2, campanha);
+  const porNumA = new Map(A.map((a) => [Number(a.numero), a]));
+  const porNumB = new Map(B.map((b) => [Number(b.numero), b]));
   const mA = calcularMetricasCiclo(A);
   const mB = calcularMetricasCiclo(B);
   const mAB = metricasAmbas(mesclarCiclos(A, B));
@@ -44,8 +47,8 @@ export async function gerarRelatorioEntomologicoLimpo(armadilhas = [], todasLeit
 
   const linhas = Array.from({ length: 56 }, (_, i) => {
     const num = i + 1;
-    const a = porNumA.get(String(num));
-    const b = porNumB.get(String(num));
+    const a = porNumA.get(num);
+    const b = porNumB.get(num);
     const arm = mapaArm.get(num) || mapaOficial.get(num) || { numero: num };
     const of = mapaOficial.get(num) || {};
 
@@ -79,8 +82,7 @@ export async function gerarRelatorioEntomologicoLimpo(armadilhas = [], todasLeit
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...CINZA);
-  const ehNovoCiclo = campanha === '2026_NOVO';
-  const rotuloCiclo = ehNovoCiclo ? 'Novo Ciclo (2026/2027)' : 'Ciclo Consolidado (Setembro/2026)';
+  const rotuloCiclo = opcoes.rotuloCampanha || (!ehCampanhaAnterior ? 'Novo Ciclo (2026/2027)' : 'Ciclo Consolidado (Setembro/2026)');
   doc.text(`Prefeitura Municipal de Carmo/RJ · Vigilância Entomológica · Ovitrampas · ${rotuloCiclo} · ${isDemo ? 'VERSÃO DEMONSTRAÇÃO' : 'USO INTERNO'}`, xTexto, 18.5);
   doc.text(`Emitido em ${new Date().toLocaleDateString('pt-BR')}`, W - M, 13, { align: 'right' });
   doc.setDrawColor(...PRETO);
@@ -121,24 +123,35 @@ export async function gerarRelatorioEntomologicoLimpo(armadilhas = [], todasLeit
       if (isDemo) {
         r.push('XXX', 'Rua XXXXXXXXX, nº XXX');
       } else {
-        const morador = of.morador_nome || of.moradorNome || arm.moradorNome || arm.morador_nome || '-';
-        const rua = of.rua || arm.rua || '';
-        const numIm = of.numero_imovel || of.numeroImovel || arm.numeroImovel || arm.numero_imovel || '';
+        const endereco = arm.enderecoAlterado ? arm : of;
+        const morador = endereco.morador_nome || endereco.moradorNome || arm.moradorNome || arm.morador_nome || '-';
+        const rua = endereco.rua || arm.rua || '';
+        const numIm = endereco.numero_imovel || endereco.numeroImovel || arm.numeroImovel || arm.numero_imovel || '';
         const end = [rua, numIm].filter(Boolean).join(', ') || '-';
         r.push(morador, end);
       }
     }
     const bairro = of.bairro || of.microarea || arm.bairro || arm.microarea || '-';
     const quarteirao = of.quarteirao || (arm.quarteirao && !/distrito/i.test(arm.quarteirao) ? arm.quarteirao : '-');
+    const naoInstalada = arm.instaladaNaCampanha === false;
+    const situacao = naoInstalada ? 'Não instalada' : ehCampanhaAnterior
+      ? (STATUS_TEXTO[arm.status] || arm.status || '-')
+      : ovosA !== null && ovosB !== null
+        ? 'Lida'
+        : ovosA !== null
+          ? 'A lida · B pendente'
+          : ovosB !== null
+            ? 'B lida · A pendente'
+            : 'Aguardando';
     r.push(
       bairro,
       quarteirao,
       palA,
-      ovosA === null ? '-' : String(ovosA),
+      ovosA === null ? (naoInstalada ? '-' : 'Aguardando') : String(ovosA),
       palB,
-      ovosB === null ? 'Aguardando' : String(ovosB),
+      ovosB === null ? (naoInstalada ? '-' : 'Aguardando') : String(ovosB),
       ovosA === null && ovosB === null ? '-' : String((ovosA ?? 0) + (ovosB ?? 0)),
-      STATUS_TEXTO[arm.status] || arm.status || '-'
+      situacao
     );
     r.ovos = { [iOvosA]: ovosA, [iOvosB]: ovosB, [iOvosAB]: ovosA === null && ovosB === null ? null : (ovosA ?? 0) + (ovosB ?? 0) };
     return r;

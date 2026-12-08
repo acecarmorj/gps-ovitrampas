@@ -1,59 +1,40 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect } from "react";
 
 /**
  * Normaliza caminhos URL para as rotas canônicas do sistema
  * Igual ao padrão de rotas do MOTOJA
  */
 export function normalizePath(pathname) {
-  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
-
-  // Rota canônica do Guia / Hub Principal
-  if (clean === '/' || clean === '' || clean === '/guia' || clean === '/menu' || clean === '/inicio') {
-    return '/guia';
-  }
-
-  // Módulo de Campo (Instalar Armadilha)
-  if (clean === '/campo' || clean === '/instalar' || clean === '/agente') {
-    return '/campo';
-  }
-
-  // Módulo de Mapa / Acompanhamento
-  if (clean === '/mapa' || clean === '/acompanhamento' || clean === '/rotas') {
-    return '/mapa';
-  }
-
-  // Módulo de Laboratório (Leitura de Ovos)
-  if (clean === '/laboratorio' || clean === '/lab' || clean === '/ovos') {
-    return '/laboratorio';
-  }
-
-  // Painel de Coordenação / Administrador
-  if (clean === '/admin' || clean === '/administrador' || clean === '/painel') {
-    return '/admin';
-  }
-
-  // Mapa de Calor Interativo & Tabela Epidemiológica (por semana e território)
-  if (clean === '/calor' || clean === '/mapa-calor' || clean === '/planejamento' || clean === '/cenario-ideal' || clean === '/ideal') {
-    return '/calor';
-  }
-
-  // Portal Público de Transparência Epidemiológica (100% anônimo)
-  if (clean === '/publico' || clean === '/transparencia' || clean === '/portal') {
-    return '/publico';
-  }
-
-  // Modo Demonstração / Apresentação (Somente Leitura e Anonimizado)
-  if (clean === '/demo' || clean === '/demonstracao' || clean === '/apresentacao') {
-    return '/demo';
-  }
-
-  // App do Agente de Campo (Tela da Larissa / Bloqueio nos Imóveis)
-  if (clean === '/acao' || clean === '/larissa' || clean === '/plano' || clean === '/plano-de-acao' || clean === '/bloqueio' || clean === '/app-agente') {
-    return '/acao';
-  }
-
-  // Rota desconhecida volta ao Guia
-  return '/guia';
+  const clean = (pathname || "/").replace(/\/+$/, "") || "/";
+  if (["/laboratorio", "/lab", "/ovos"].includes(clean)) return "/laboratorio";
+  if (["/admin", "/administrador", "/painel"].includes(clean)) return "/admin";
+  if (
+    [
+      "/campo",
+      "/instalar",
+      "/agente",
+      "/acao",
+      "/larissa",
+      "/plano",
+      "/plano-de-acao",
+      "/bloqueio",
+      "/app-agente",
+      "/vistoria",
+      "/mapa",
+      "/acompanhamento",
+      "/rotas",
+      "/calor",
+      "/mapa-calor",
+      "/planejamento",
+      "/cenario-ideal",
+      "/ideal",
+      "/publico",
+      "/transparencia",
+      "/portal",
+    ].includes(clean)
+  )
+    return "/campo";
+  return "/guia";
 }
 
 /**
@@ -61,36 +42,46 @@ export function normalizePath(pathname) {
  */
 export function useAppPath() {
   const [path, setPath] = useState(() => {
-    if (typeof window === 'undefined') return '/guia';
+    if (typeof window === "undefined") return "/guia";
     const next = normalizePath(window.location.pathname);
-    const current = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    const current =
+      (window.location.pathname || "/").replace(/\/+$/, "") || "/";
     if (next !== current && window.history?.replaceState) {
-      window.history.replaceState({}, '', next + window.location.search + window.location.hash);
+      window.history.replaceState(
+        {},
+        "",
+        next + window.location.search + window.location.hash,
+      );
     }
     return next;
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === "undefined") return;
 
     const onPop = () => {
       const next = normalizePath(window.location.pathname);
-      const current = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      const current =
+        (window.location.pathname || "/").replace(/\/+$/, "") || "/";
       if (next !== current && window.history?.replaceState) {
-        window.history.replaceState({}, '', next + window.location.search + window.location.hash);
+        window.history.replaceState(
+          {},
+          "",
+          next + window.location.search + window.location.hash,
+        );
       }
       setPath(next);
     };
 
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   const navigate = (to) => {
     const next = normalizePath(to);
-    if (typeof window !== 'undefined' && window.history?.pushState) {
+    if (typeof window !== "undefined" && window.history?.pushState) {
       if (next !== path) {
-        window.history.pushState({}, '', next);
+        window.history.pushState({}, "", next);
       }
     }
     setPath(next);

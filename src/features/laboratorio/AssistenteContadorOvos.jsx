@@ -1,849 +1,968 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect } from "react";
+import { analyzeEggImage } from "../../lib/eggCounter";
 import {
-  Camera, Upload, ZoomIn, ZoomOut,
-  CheckCircle2, X, AlertTriangle, Sparkles, Sliders,
-  RefreshCw, Bot, Key, Hash, Circle, FileText, Download, Eraser, Plus
-} from 'lucide-react';
-import { analyzeEggImage } from '../../lib/eggCounter';
-import { localizarOvosComGemini } from '../../lib/geminiEggAuditor';
-import { numerarEmOrdemDeLeitura, mesclarConferenciaIA, estimarContornoPalheta } from '../../lib/eggAudit';
-import { ModalConfigChaveGemini } from './ModalConfigChaveGemini';
-
-// O detector local foi calibrado nesta escala - não mudar sem remedir.
-const MAX_IMAGE_EDGE = 1200;
-// Resolução guardada só para os quadros da IA (ver geminiEggAuditor.js).
-const MAX_FONTE_IA = 2400;
-const SENSITIVITY_DEFAULT = 45;
-// O canvas é desenhado em 2x para os números continuarem nítidos no zoom.
-const ESCALA_DESENHO = 2;
-const ZOOM_MAXIMO = 6;
-
-// numero: sobre a foto (claro, contorno preto) · anel: modo círculos ·
-// folha: modo "Folha" (fundo branco, como impresso no papel)
-const CORES = {
-  automatic: { numero: '#38bdf8', anel: '#0284c7', folha: '#0f172a' },
-  manual: { numero: '#34d399', anel: '#10b981', folha: '#047857' },
-  so_app: { numero: '#fb923c', anel: '#ea580c', folha: '#c2410c' },
-  ia: { numero: '#f0abfc', anel: '#c026d3', folha: '#a21caf' }
-};
-
-const MODOS = {
-  numeros: { proximo: 'circulos', rotulo: 'Números' },
-  circulos: { proximo: 'folha', rotulo: 'Círculos' },
-  folha: { proximo: 'numeros', rotulo: 'Folha' }
-};
-
-function corDoMarker(m) {
-  if (m.source === 'manual') return CORES.manual;
-  if (m.source === 'ia') return CORES.ia;
-  if (m.divergencia === 'so_app') return CORES.so_app;
-  return CORES.automatic;
-}
-
-function carregarImagem(dataUrl) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = dataUrl;
+  avaliarCalibracao,
+  detectarMarcacoesColoridas,
+  classificarCandidatos,
+  mesclarSugestoesIA,
+  resumoRevisao,
+} from "../../lib/eggReview";
+import { localizarOvosComGemini } from "../../lib/geminiEggAuditor";
+import { ModalConfigChaveGemini } from "./ModalConfigChaveGemini";
+import "./laboratorio-tablet.css";
+const abrir = (url) =>
+  new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error("Não foi possível abrir a foto."));
+    i.src = url;
   });
+function reduzir(img, max) {
+  const c = document.createElement("canvas"),
+    scale = Math.min(1, max / img.width, max / img.height);
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c;
 }
-
-function redimensionar(img, ladoMaximo) {
-  const naturalW = img.naturalWidth || img.width;
-  const naturalH = img.naturalHeight || img.height;
-  const scale = Math.min(1, ladoMaximo / Math.max(naturalW, naturalH));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(naturalW * scale));
-  canvas.height = Math.max(1, Math.round(naturalH * scale));
-  canvas.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas;
-}
-
 export function AssistenteContadorOvos({
   fotoInicial = null,
   onConfirmar,
-  onFechar
+  onFechar,
 }) {
-  const fileInputRef = useRef(null);
-  // Campo separado SEM capture: com capture="environment" o celular abre a
-  // camera direto e nunca oferece a galeria - os dois botoes caiam na camera.
-  const galeriaInputRef = useRef(null);
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-  const pointerStartRef = useRef(null);
-  const imageDataRef = useRef(null);
-  const baseCanvasRef = useRef(null);
-  const contornoRef = useRef(null);
-  const fonteIARef = useRef(null);
-  const pontosIARef = useRef(null);
-  const markersRef = useRef([]);
-  const sensitivityTimerRef = useRef(null);
-
-  const [fotoDataUrl, setFotoDataUrl] = useState(fotoInicial);
-  const [photoSize, setPhotoSize] = useState({ width: 0, height: 0 });
-  const [markers, setMarkers] = useState([]);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [sensitivity, setSensitivity] = useState(SENSITIVITY_DEFAULT);
-  const [warning, setWarning] = useState('');
-  const [zoom, setZoom] = useState(1);
-  const [showSlider, setShowSlider] = useState(false);
-  const [modoExibicao, setModoExibicao] = useState('numeros');
-  // Por padrao todo toque ADICIONA um ovo, mesmo perto de outro ja marcado -
-  // o tecnico precisa poder marcar ovos colados/proximos sem medo de apagar
-  // o vizinho sem querer. So apaga quando este modo esta ligado de proposito.
-  const [modoApagar, setModoApagar] = useState(false);
-
-  // Conferência por IA (Gemini, por quadros)
-  const [auditandoIA, setAuditandoIA] = useState(false);
-  const [progressoIA, setProgressoIA] = useState({ feitos: 0, total: 0 });
-  const [auditoria, setAuditoria] = useState(null);
-  const [erroIA, setErroIA] = useState(null);
-  const [mostrarModalChave, setMostrarModalChave] = useState(false);
-
+  const [foto, setFoto] = useState(null),
+    [markers, setMarkers] = useState([]),
+    [descartados, setDescartados] = useState([]),
+    [refs, setRefs] = useState([]),
+    [roi, setRoi] = useState(null),
+    [modo, setModo] = useState("revisar"),
+    [inicio, setInicio] = useState(null),
+    [grupoAtivo, setGrupoAtivo] = useState(null),
+    [zoom, setZoom] = useState(1),
+    [sens, setSens] = useState(45),
+    [busy, setBusy] = useState(false),
+    [erro, setErro] = useState(""),
+    [aviso, setAviso] = useState(""),
+    [selecionado, setSelecionado] = useState(null),
+    [revisada, setRevisada] = useState(false),
+    [showExcluded, setShowExcluded] = useState(false),
+    [iaInfo, setIaInfo] = useState(null),
+    [chave, setChave] = useState(false),
+    [historico, setHistorico] = useState([]),
+    [fit, setFit] = useState(1);
+  const base = useRef(null),
+    fonte = useRef(null),
+    canvas = useRef(null),
+    scroll = useRef(null),
+    galeria = useRef(null),
+    camera = useRef(null),
+    pointer = useRef(null),
+    geracao = useRef(0),
+    state = useRef();
+  state.current = { markers, refs, roi };
+  const resumo = resumoRevisao(markers);
+  const atual = markers.find((m) => m.id === selecionado);
+  const tamanho = refs.length
+    ? [...refs].sort((a, b) => a - b)[Math.floor(refs.length / 2)]
+    : null;
   useEffect(() => {
-    markersRef.current = markers;
-  }, [markers]);
-
-  useEffect(() => {
-    if (fotoInicial) {
-      processarDataUrl(fotoInicial);
-    }
+    if (fotoInicial) void carregar(fotoInicial);
+    return () => {
+      geracao.current++;
+    };
   }, []);
-
-  const processarDataUrl = async (dataUrl) => {
-    setAnalyzing(true);
-    setAuditoria(null);
-    setErroIA(null);
-    pontosIARef.current = null;
+  useEffect(() => {
+    if (!scroll.current) return;
+    const obs = new ResizeObserver(() => {
+      if (base.current)
+        setFit(
+          Math.min(1, (scroll.current.clientWidth - 24) / base.current.width),
+        );
+    });
+    obs.observe(scroll.current);
+    return () => obs.disconnect();
+  }, [foto]);
+  function editar(next) {
+    setHistorico((h) => [
+      ...h.slice(-19),
+      { markers, descartados, grupoAtivo },
+    ]);
+    setMarkers(next);
+    setRevisada(false);
+  }
+  async function carregar(url) {
+    const token = ++geracao.current;
+    setBusy(true);
+    setErro("");
     try {
-      const img = await carregarImagem(dataUrl);
-      // A foto original do celular (12MP+) nao vai para o estado: guarda uma
-      // copia de ate 2400px para os quadros da IA e trabalha/salva em 1200px.
-      fonteIARef.current = redimensionar(img, MAX_FONTE_IA).toDataURL('image/jpeg', 0.92);
-      const base = redimensionar(img, MAX_IMAGE_EDGE);
-      baseCanvasRef.current = base;
-      setFotoDataUrl(base.toDataURL('image/jpeg', 0.85));
-
-      const imgData = base
-        .getContext('2d', { willReadFrequently: true })
-        .getImageData(0, 0, base.width, base.height);
-      imageDataRef.current = imgData;
-      contornoRef.current = estimarContornoPalheta(imgData.data, base.width, base.height);
-      setPhotoSize({ width: base.width, height: base.height });
+      const img = await abrir(url);
+      if (token !== geracao.current) return;
+      fonte.current = reduzir(img, 2400);
+      base.current = reduzir(img, 1200);
+      setFoto(base.current.toDataURL("image/jpeg", 0.92));
+      setRefs([]);
+      setGrupoAtivo(null);
+      setRoi(null);
       setZoom(1);
-
-      const result = analyzeEggImage(imgData.data, base.width, base.height, sensitivity);
-      setMarkers(result.candidates);
-      setWarning(result.warning || '');
-    } catch (err) {
-      console.error('Erro ao processar imagem:', err);
-      setWarning('Falha ao analisar a fotografia.');
+      setInicio(null);
+      setIaInfo(null);
+      setHistorico([]);
+      setSelecionado(null);
+      setModo("revisar");
+      analisar({ referencias: [], recorte: null, anteriores: [] });
+    } catch (e) {
+      setErro(e.message);
     } finally {
-      setAnalyzing(false);
+      if (token === geracao.current) setBusy(false);
     }
-  };
-
-  const handleArquivoSelecionado = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result;
-      if (typeof dataUrl === 'string') {
-        processarDataUrl(dataUrl);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const recalcularAnalise = useCallback((novaSens) => {
-    const imgData = imageDataRef.current;
-    if (!imgData) return;
-    setAnalyzing(true);
-    setTimeout(() => {
-      const result = analyzeEggImage(imgData.data, imgData.width, imgData.height, novaSens);
-      const manuais = markersRef.current.filter((m) => m.source === 'manual');
-      let novos = [...result.candidates, ...manuais];
-      // Se a IA ja conferiu, recruza os mesmos pontos dela com as novas
-      // marcacoes - nao precisa gastar outra rodada de quadros.
-      if (pontosIARef.current) {
-        const mescla = mesclarConferenciaIA(novos, pontosIARef.current);
-        novos = mescla.markers;
-        setAuditoria((prev) => (prev ? { ...prev, ...mescla.resumo } : prev));
-      }
-      setMarkers(novos);
-      setWarning(result.warning || '');
-      setAnalyzing(false);
-    }, 20);
-  }, []);
-
-  const handleSensitivityChange = (nova) => {
-    const val = Math.min(95, Math.max(10, Math.round(nova)));
-    setSensitivity(val);
-    if (sensitivityTimerRef.current) clearTimeout(sensitivityTimerRef.current);
-    sensitivityTimerRef.current = setTimeout(() => {
-      recalcularAnalise(val);
-    }, 200);
-  };
-
-  const handleChaveSalva = (novaChave) => {
-    setMostrarModalChave(false);
-    setErroIA(null);
-    if (novaChave && fotoDataUrl) {
-      setTimeout(() => {
-        handleConferirComIA();
-      }, 200);
-    }
-  };
-
-  const handleConferirComIA = async () => {
-    const imgData = imageDataRef.current;
-    const fonte = fonteIARef.current || fotoDataUrl;
-    if (!fonte || !imgData) return;
-    setAuditandoIA(true);
-    setErroIA(null);
-    setProgressoIA({ feitos: 0, total: 0 });
-    try {
-      const resultado = await localizarOvosComGemini(
-        fonte,
-        { largura: imgData.width, altura: imgData.height },
-        (feitos, total) => setProgressoIA({ feitos, total })
+  }
+  function analisar({
+    referencias = state.current.refs,
+    recorte = state.current.roi,
+    anteriores = state.current.markers,
+  } = {}) {
+    if (!base.current) return;
+    const c = base.current,
+      r = { x: 0, y: 0, w: c.width, h: c.height };
+    const image = c
+      .getContext("2d", { willReadFrequently: true })
+      .getImageData(r.x, r.y, r.w, r.h);
+    const calibracao = avaliarCalibracao(referencias);
+    const result = analyzeEggImage(
+      image.data,
+      image.width,
+      image.height,
+      sens,
+      { comprimentoReferencia: calibracao.comprimento, revisarGrupos: true },
+    );
+    const anotada = detectarMarcacoesColoridas(image.data);
+    const candidates = result.candidates.map((m) => ({
+      ...m,
+      x: m.x + r.x,
+      y: m.y + r.y,
+      bbox: {
+        minX: m.bbox.minX + r.x,
+        maxX: m.bbox.maxX + r.x,
+        minY: m.bbox.minY + r.y,
+        maxY: m.bbox.maxY + r.y,
+      },
+    }));
+    const semManuaisDuplicados = candidates.filter(
+      (c) =>
+        !anteriores.some(
+          (m) =>
+            (m.source === "manual" && Math.hypot(m.x - c.x, m.y - c.y) < 3) ||
+            (m.separadoEmGrupo &&
+              c.x >= m.bbox.minX &&
+              c.x <= m.bbox.maxX &&
+              c.y >= m.bbox.minY &&
+              c.y <= m.bbox.maxY),
+        ),
+    );
+    const review = classificarCandidatos(semManuaisDuplicados, {
+      referencias,
+      roi: recorte,
+    });
+    const todos = [...review.markers, ...review.descartados].map((orig) => {
+      const m =
+        anotada && orig.status === "included"
+          ? {
+              ...orig,
+              status: "pending",
+              motivo:
+                "Imagem já contém marcações coloridas; confira com a foto original",
+            }
+          : orig;
+      const prev = anteriores.find(
+        (p) =>
+          p.revisado &&
+          p.source !== "manual" &&
+          Math.hypot(p.x - m.x, p.y - m.y) < 3,
       );
-      pontosIARef.current = resultado.pontos;
-      const mescla = mesclarConferenciaIA(markersRef.current, resultado.pontos);
-      setMarkers(mescla.markers);
-      setAuditoria({
-        ...mescla.resumo,
-        modelo: resultado.modelo,
-        quadros: resultado.quadros
-      });
-    } catch (err) {
-      console.error('Erro na conferência com Gemini:', err);
-      setErroIA(err.message || 'Não foi possível conectar com a IA do Google.');
-    } finally {
-      setAuditandoIA(false);
-    }
-  };
-
-  const numeroPorIndice = useMemo(() => numerarEmOrdemDeLeitura(markers), [markers]);
-
-  // Contagens ao vivo: mudam conforme o técnico apaga/acrescenta.
-  const contagem = useMemo(() => {
-    const soApp = markers.filter((m) => m.divergencia === 'so_app').length;
-    const soIA = markers.filter((m) => m.source === 'ia').length;
-    const manuais = markers.filter((m) => m.source === 'manual').length;
-    const revisar = markers
-      .map((m, i) => (m.divergencia ? numeroPorIndice[i] : null))
-      .filter((n) => n != null)
-      .sort((a, b) => a - b);
-    return { soApp, soIA, manuais, revisar };
-  }, [markers, numeroPorIndice]);
-
-  const desenharCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    const base = baseCanvasRef.current;
-    const imgData = imageDataRef.current;
-    if (!canvas || !base || !imgData) return;
-
-    const w = imgData.width;
-    const h = imgData.height;
-    canvas.width = w * ESCALA_DESENHO;
-    canvas.height = h * ESCALA_DESENHO;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const folha = modoExibicao === 'folha';
-    if (folha) {
-      // Palheta "impressa": sem a foto, só o contorno e os ovos no lugar.
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(ESCALA_DESENHO, ESCALA_DESENHO);
-      const c = contornoRef.current || { x: 0, y: 0, w, h };
-      ctx.fillStyle = '#f7f3ea';
-      ctx.fillRect(c.x, c.y, c.w, c.h);
-      ctx.strokeStyle = '#ebe3d3';
-      ctx.lineWidth = 1;
-      const passoSulco = Math.max(8, c.w / 40);
-      for (let sx = c.x + passoSulco; sx < c.x + c.w; sx += passoSulco) {
-        ctx.beginPath();
-        ctx.moveTo(sx, c.y);
-        ctx.lineTo(sx, c.y + c.h);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = Math.max(1.5, w / 500);
-      ctx.strokeRect(c.x, c.y, c.w, c.h);
-    } else {
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
-      ctx.scale(ESCALA_DESENHO, ESCALA_DESENHO);
-    }
-
-    const tamanhoFonte = Math.max(9, w / 85);
-    const raioPonto = Math.max(1.3, w / 650);
-
-    markers.forEach((marker, idx) => {
-      const cor = corDoMarker(marker);
-      ctx.save();
-      if (folha) {
-        // O ovo desenhado com o tamanho e a inclinação medidos na foto.
-        const rx = Math.max(2.5, (marker.rx || 6) * 0.75);
-        const ry = Math.max(1.6, (marker.ry || 4) * 0.6);
-        ctx.beginPath();
-        ctx.ellipse(marker.x, marker.y, rx, ry, marker.angle ?? -Math.PI / 2, 0, Math.PI * 2);
-        ctx.fillStyle = cor.folha;
-        ctx.fill();
-        const texto = String(numeroPorIndice[idx]).padStart(2, '0');
-        ctx.font = `800 ${tamanhoFonte}px system-ui, -apple-system, sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-        const tx = marker.x + ry + 2;
-        const ty = marker.y - tamanhoFonte * 0.35;
-        ctx.lineWidth = tamanhoFonte * 0.3;
-        ctx.strokeStyle = '#ffffff';
-        ctx.strokeText(texto, tx, ty);
-        ctx.fillStyle = cor.folha;
-        ctx.fillText(texto, tx, ty);
-      } else if (modoExibicao === 'circulos') {
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-        ctx.shadowBlur = 3;
-        ctx.strokeStyle = cor.anel;
-        ctx.fillStyle = cor.anel;
-        ctx.lineWidth = Math.max(1.8, w / 450);
-        ctx.beginPath();
-        if (marker.rx && marker.ry) {
-          ctx.ellipse(marker.x, marker.y, marker.rx, marker.ry, marker.angle ?? -Math.PI / 2, 0, Math.PI * 2);
-        } else {
-          ctx.arc(marker.x, marker.y, marker.radius || 7, 0, Math.PI * 2);
-        }
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(marker.x, marker.y, Math.max(1.2, w / 600), 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Ponto pequeno no centro (para nao esconder o ovo) + numero ao lado.
-        ctx.beginPath();
-        ctx.arc(marker.x, marker.y, raioPonto, 0, Math.PI * 2);
-        ctx.fillStyle = cor.numero;
-        ctx.fill();
-        ctx.lineWidth = 0.8;
-        ctx.strokeStyle = 'rgba(0,0,0,0.9)';
-        ctx.stroke();
-
-        const texto = String(numeroPorIndice[idx]).padStart(2, '0');
-        ctx.font = `800 ${tamanhoFonte}px system-ui, -apple-system, sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-        const tx = marker.x + raioPonto + 1.5;
-        const ty = marker.y - raioPonto - tamanhoFonte * 0.35;
-        ctx.lineWidth = tamanhoFonte * 0.3;
-        ctx.strokeStyle = 'rgba(0,0,0,0.88)';
-        ctx.strokeText(texto, tx, ty);
-        ctx.fillStyle = cor.numero;
-        ctx.fillText(texto, tx, ty);
-      }
-      ctx.restore();
+      return prev ? { ...m, status: prev.status, revisado: true } : m;
     });
-  }, [markers, modoExibicao, numeroPorIndice]);
-
+    const manuais = anteriores.filter(
+      (m) =>
+        (m.source === "manual" || m.separadoEmGrupo) &&
+        (!recorte ||
+          (m.x >= recorte.x &&
+            m.x <= recorte.x + recorte.w &&
+            m.y >= recorte.y &&
+            m.y <= recorte.y + recorte.h)),
+    );
+    setMarkers([
+      ...todos.filter((m) => m.status !== "excluded" || m.revisado),
+      ...manuais,
+    ]);
+    setDescartados(todos.filter((m) => m.status === "excluded" && !m.revisado));
+    setRevisada(false);
+    setIaInfo(null);
+    let minimo = 255,
+      maximo = 0;
+    for (let i = 0; i < image.data.length; i += 16) {
+      const v = (image.data[i] + image.data[i + 1] + image.data[i + 2]) / 3;
+      minimo = Math.min(minimo, v);
+      maximo = Math.max(maximo, v);
+    }
+    setAviso(
+      [
+        result.warning,
+        calibracao.aviso,
+        anotada
+          ? "Esta imagem contém marcações coloridas. Para contar novamente, prefira a foto original, sem círculos nem interface do aplicativo. Os números exibidos numa captura não validam a contagem."
+          : null,
+        maximo - minimo < 20
+          ? "Pouca variação de imagem: confira foco e iluminação. Ausência de detecção não confirma uma palheta negativa."
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+  }
   useEffect(() => {
-    desenharCanvas();
-  }, [desenharCanvas, photoSize]);
-
-  const handlePointerDown = (e) => {
-    pointerStartRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const handlePointerUp = (e) => {
-    const canvas = canvasRef.current;
-    const imgData = imageDataRef.current;
-    if (!canvas || !imgData) return;
-    const start = pointerStartRef.current;
-    pointerStartRef.current = null;
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
-      return;
-    }
-    // Coordenadas na escala da imagem (o canvas em si e desenhado em 2x).
-    const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * imgData.width;
-    const y = ((e.clientY - rect.top) / rect.height) * imgData.height;
-    // Raio de toque em pixels de TELA, convertido para a imagem: com zoom
-    // alto o dedo precisa acertar mais perto.
-    const pixelsImagemPorTela = imgData.width / rect.width;
-    const hitRadius = Math.max(4, 16 * pixelsImagemPorTela);
-    let nearestIndex = -1;
-    let nearestDist = Infinity;
-
-    markers.forEach((m, idx) => {
-      const d = Math.hypot(m.x - x, m.y - y);
-      if (d <= hitRadius && d < nearestDist) {
-        nearestDist = d;
-        nearestIndex = idx;
-      }
+    const c = canvas.current,
+      b = base.current;
+    if (!c || !b) return;
+    c.width = b.width;
+    c.height = b.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(b, 0, 0);
+    const escala = fit * zoom;
+    [...markers, ...(showExcluded ? descartados : [])].forEach((m) => {
+      if (m.status === "excluded" && !showExcluded) return;
+      ctx.strokeStyle =
+        m.id === selecionado
+          ? "#fff"
+          : m.status === "pending"
+            ? "#ffb72d"
+            : m.status === "excluded"
+              ? "#a7a7a7"
+              : "#35e3b2";
+      ctx.lineWidth = (m.id === selecionado ? 3 : 1.5) / escala;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, Math.max(3 / escala, m.radius || 4), 0, Math.PI * 2);
+      ctx.stroke();
     });
-
-    // Modo Apagar: so remove o mais proximo, nunca adiciona (um toque no
-    // vazio nao faz nada). Fora dele: SEMPRE adiciona, mesmo em cima de um
-    // ovo ja marcado - e assim que se marca ovos colados/proximos sem medo
-    // de apagar o vizinho por engano.
-    if (modoApagar) {
-      if (nearestIndex >= 0) {
-        setMarkers((prev) => prev.filter((_, idx) => idx !== nearestIndex));
+    if (roi) {
+      ctx.strokeStyle = "#3cb9ff";
+      ctx.lineWidth = 2 / escala;
+      ctx.strokeRect(roi.x, roi.y, roi.w, roi.h);
+    }
+    if (inicio) {
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.arc(inicio.x, inicio.y, 4 / escala, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, [
+    markers,
+    descartados,
+    showExcluded,
+    selecionado,
+    roi,
+    inicio,
+    fit,
+    zoom,
+    foto,
+  ]);
+  useEffect(() => {
+    const m = markers.find((m) => m.id === selecionado);
+    if (m && scroll.current) {
+      scroll.current.scrollLeft =
+        m.x * fit * zoom - scroll.current.clientWidth / 2;
+      scroll.current.scrollTop =
+        m.y * fit * zoom - scroll.current.clientHeight / 2;
+    }
+  }, [selecionado, zoom]);
+  function toque(e) {
+    const start = pointer.current;
+    pointer.current = null;
+    if (
+      busy ||
+      !base.current ||
+      !start ||
+      Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10
+    )
+      return;
+    const rect = canvas.current.getBoundingClientRect(),
+      x = ((e.clientX - rect.left) / rect.width) * base.current.width,
+      y = ((e.clientY - rect.top) / rect.height) * base.current.height;
+    if (modo === "calibrar" || modo === "recortar" || modo === "grupo") {
+      if (!inicio) {
+        setInicio({ x, y });
+        return;
       }
+      if (modo === "calibrar") {
+        const len = Math.hypot(x - inicio.x, y - inicio.y);
+        if (len < 6) {
+          setErro("Amplie a foto e marque as duas pontas de um ovo nítido.");
+          setInicio(null);
+          return;
+        }
+        const novas = [...refs, len].slice(-5);
+        setRefs(novas);
+        analisar({ referencias: novas });
+        if (novas.length >= 3) setModo("revisar");
+      } else {
+        const r = {
+          x: Math.floor(Math.min(x, inicio.x)),
+          y: Math.floor(Math.min(y, inicio.y)),
+          w: Math.floor(Math.abs(x - inicio.x)),
+          h: Math.floor(Math.abs(y - inicio.y)),
+        };
+        if (r.w < 20 || r.h < 20) {
+          setErro("Selecione uma área maior da palheta.");
+          setInicio(null);
+          return;
+        }
+        if (modo === "grupo") {
+          separarGrupo({
+            id: crypto.randomUUID(),
+            x: r.x + r.w / 2,
+            y: r.y + r.h / 2,
+            bbox: { minX: r.x, maxX: r.x + r.w, minY: r.y, maxY: r.y + r.h },
+            source: "manual-group",
+            aglomerado: true,
+            status: "pending",
+          });
+          setInicio(null);
+          return;
+        }
+        setRoi(r);
+        analisar({ recorte: r });
+        setModo("revisar");
+      }
+      setInicio(null);
+      setErro("");
       return;
     }
-
-    const newMarker = {
-      x,
-      y,
-      radius: Math.max(7, imgData.width / 120),
-      rx: Math.max(8, imgData.width / 110),
-      ry: Math.max(5, imgData.width / 160),
-      angle: -Math.PI / 2,
-      score: 1,
-      source: 'manual'
-    };
-    setMarkers((prev) => [...prev, newMarker]);
-  };
-
-  const handleLimparFoto = () => {
-    imageDataRef.current = null;
-    baseCanvasRef.current = null;
-    contornoRef.current = null;
-    fonteIARef.current = null;
-    pontosIARef.current = null;
-    setFotoDataUrl(null);
-    setPhotoSize({ width: 0, height: 0 });
-    setMarkers([]);
-    setWarning('');
-    setAuditoria(null);
-    setErroIA(null);
-    setZoom(1);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    if (galeriaInputRef.current) galeriaInputRef.current.value = '';
-  };
-
-  // Baixa a folha (palheta em branco com os ovos numerados) com um
-  // cabecalho de total e data, pronta para imprimir ou anexar.
-  const handleSalvarFolha = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const faixa = Math.round(canvas.width * 0.07);
-    const saida = document.createElement('canvas');
-    saida.width = canvas.width;
-    saida.height = canvas.height + faixa;
-    const ctx = saida.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, saida.width, saida.height);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = `800 ${Math.round(faixa * 0.42)}px system-ui, -apple-system, sans-serif`;
-    ctx.textBaseline = 'middle';
-    const data = new Date().toLocaleDateString('pt-BR');
-    ctx.fillText(`Palheta · ${markers.length} ovos · ${data}`, faixa * 0.35, faixa / 2);
-    ctx.drawImage(canvas, 0, faixa);
-    const link = document.createElement('a');
-    link.download = `palheta_${markers.length}_ovos_${new Date().toISOString().slice(0, 10)}.png`;
-    link.href = saida.toDataURL('image/png');
-    link.click();
-  };
-
-  // O total salvo e SEMPRE o que esta marcado na foto. Antes, depois de
-  // "Conferir com IA", o numero da IA substituia a contagem e as correcoes
-  // feitas a mao pelo tecnico eram descartadas sem aviso.
-  const handleAplicar = () => {
-    const totalFinal = markers.length;
-    const laudo = {
-      metodo: auditoria ? 'app+ia' : 'app',
-      final: totalFinal,
-      automaticos: markers.filter((m) => m.source === 'automatic').length,
-      manuais: contagem.manuais,
-      sensibilidade: sensitivity,
-      ia: auditoria
-        ? {
-            modelo: auditoria.modelo,
-            quadros: auditoria.quadros,
-            ovosIA: auditoria.ovosIA,
-            concordancia: auditoria.concordancia,
-            concordamNaConferencia: auditoria.concordam,
-            soAppRestantes: contagem.soApp,
-            soIARestantes: contagem.soIA
-          }
-        : null
-    };
-    if (onConfirmar) {
-      onConfirmar(totalFinal, fotoDataUrl, markers, laudo);
+    let near = null,
+      dist = 20 / (fit * zoom);
+    for (const m of [...markers, ...(showExcluded ? descartados : [])]) {
+      const d = Math.hypot(m.x - x, m.y - y);
+      if (d < dist) {
+        near = m;
+        dist = d;
+      }
     }
-  };
+    if (modo === "adicionar") {
+      if (grupoAtivo) {
+        const b = grupoAtivo.bbox;
+        if (x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) {
+          setErro("Marque os ovos dentro do grupo selecionado.");
+          return;
+        }
+      }
 
-  const listaRevisar = contagem.revisar.slice(0, 40);
-  const restoRevisar = contagem.revisar.length - listaRevisar.length;
-
+      editar([
+        ...markers,
+        {
+          id: crypto.randomUUID(),
+          x,
+          y,
+          radius: tamanho ? tamanho / 2 : 6,
+          source: "manual",
+          grupoId: grupoAtivo?.id || null,
+          status: "included",
+          revisado: true,
+        },
+      ]);
+      return;
+    }
+    if (near) {
+      setSelecionado(near.id);
+      if (modo === "remover") decidir(near, "excluded");
+    }
+  }
+  function decidir(m, status) {
+    if (!m) return;
+    const next = markers.some((v) => v.id === m.id)
+      ? markers.map((v) =>
+          v.id === m.id ? { ...v, status, revisado: true } : v,
+        )
+      : [...markers, { ...m, status, revisado: true }];
+    editar(next);
+    setDescartados((v) => v.filter((p) => p.id !== m.id));
+    setSelecionado(
+      next.find((v) => v.status === "pending" && v.id !== m.id)?.id || null,
+    );
+  }
+  function separarGrupo(m) {
+    if (!m?.bbox) return;
+    const originals = markers.some((v) => v.id === m.id)
+      ? markers
+      : [...markers, m];
+    editar(
+      originals.map((v) => {
+        const dentro =
+          v.x >= m.bbox.minX &&
+          v.x <= m.bbox.maxX &&
+          v.y >= m.bbox.minY &&
+          v.y <= m.bbox.maxY;
+        return v.id === m.id
+          ? { ...v, status: "excluded", revisado: true, separadoEmGrupo: true }
+          : dentro
+            ? {
+                ...v,
+                status: "excluded",
+                revisado: true,
+                substituidoPorGrupo: m.id,
+              }
+            : v;
+      }),
+    );
+    const b = m.bbox,
+      margin = Math.max(3, (tamanho || 14) * 0.2);
+    setGrupoAtivo({
+      id: m.id,
+      bbox: {
+        minX: Math.max(0, b.minX - margin),
+        maxX: Math.min(base.current.width, b.maxX + margin),
+        minY: Math.max(0, b.minY - margin),
+        maxY: Math.min(base.current.height, b.maxY + margin),
+      },
+    });
+    setModo("adicionar");
+    setZoom(
+      Math.max(
+        zoom,
+        Math.min(6, 160 / Math.max(1, b.maxY - b.minY, b.maxX - b.minX)),
+      ),
+    );
+    setSelecionado(m.id);
+    setInicio(null);
+  }
+  async function conferirIA() {
+    if (!fonte.current) return;
+    setBusy(true);
+    setErro("");
+    const token = geracao.current;
+    try {
+      const f = fonte.current;
+      let image = f.toDataURL("image/jpeg", 0.92);
+      const r = roi || {
+        x: 0,
+        y: 0,
+        w: base.current.width,
+        h: base.current.height,
+      };
+      if (roi) {
+        const ratio = f.width / base.current.width,
+          c = document.createElement("canvas");
+        c.width = Math.round(r.w * ratio);
+        c.height = Math.round(r.h * ratio);
+        c.getContext("2d").drawImage(
+          f,
+          r.x * ratio,
+          r.y * ratio,
+          r.w * ratio,
+          r.h * ratio,
+          0,
+          0,
+          c.width,
+          c.height,
+        );
+        image = c.toDataURL("image/jpeg", 0.92);
+      }
+      const result = await localizarOvosComGemini(
+        image,
+        { largura: r.w, altura: r.h },
+        (n, t) => setIaInfo(`Conferindo quadro ${n}/${t}`),
+      );
+      if (token !== geracao.current) return;
+      const points = result.pontos.map((p) => ({
+        ...p,
+        x: p.x + r.x,
+        y: p.y + r.y,
+      }));
+      editar(mesclarSugestoesIA(state.current.markers, points, tamanho || 14));
+      setIaInfo(
+        "Divergências foram separadas para sua revisão. A IA não acrescenta ovos ao total por conta própria.",
+      );
+    } catch (e) {
+      setErro(e.message);
+      setIaInfo(null);
+    } finally {
+      if (token === geracao.current) setBusy(false);
+    }
+  }
+  function concluir() {
+    if (!revisada || resumo.pendentes || busy || grupoAtivo) return;
+    const incluidos = markers.filter((m) => m.status === "included");
+    onConfirmar?.(incluidos.length, foto, incluidos, {
+      metodo: "revisao-assistida-v3-zoom",
+      gruposRevisados: markers
+        .filter((m) => m.separadoEmGrupo)
+        .map((m) => ({
+          id: m.id,
+          x: m.x,
+          y: m.y,
+          ovos: incluidos.filter((v) => v.grupoId === m.id).length,
+        })),
+      final: incluidos.length,
+      referenciasPx: refs,
+      marcacoes: incluidos.map(({ x, y, source, grupoId }) => ({
+        x,
+        y,
+        source,
+        grupoId,
+      })),
+      exclusoesRevisadas: markers
+        .filter((m) => m.status === "excluded" && m.revisado)
+        .map(({ x, y }) => ({ x, y })),
+      recorte: roi,
+      sensibilidade: sens,
+      revisada: true,
+      descartadosPequenos: descartados.length,
+      excluidosManualmente: markers.filter(
+        (m) => m.status === "excluded" && m.revisado,
+      ).length,
+      manuais: incluidos.filter((m) => m.source === "manual").length,
+      ia: iaInfo ? { conferencia: true } : null,
+    });
+  }
+  const selecionadoMarker =
+    atual || descartados.find((m) => m.id === selecionado);
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-2 sm:p-4 select-none animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-xl max-h-[96vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-200">
-
-        {/* CABEÇALHO */}
-        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-black border border-black flex items-center justify-center text-white">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-black text-white flex items-center gap-2">
-                Assistente de Contagem de Ovos
-              </h2>
-              <p className="text-[10px] text-slate-400">
-                {modoApagar
-                  ? 'Modo Apagar: toque num ovo para remover'
-                  : 'Toque em qualquer lugar para marcar um ovo'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {fotoDataUrl && (
-              <span className="bg-black text-white font-black text-xs px-2.5 py-1 rounded-full shadow-xs">
-                {markers.length} ovos
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setMostrarModalChave(true)}
-              className="w-8 h-8 rounded-full bg-black hover:bg-slate-800 border border-slate-300 text-slate-500 hover:text-white flex items-center justify-center transition-colors"
-              title="Configurar Chave da IA Google Gemini"
-            >
-              <Key className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onFechar}
-              className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+    <div
+      className="lab-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Conferir ovos na fotografia"
+    >
+      <header className="lab-row">
+        <div>
+          <strong style={{ fontSize: 19 }}>Conferir ovos</strong>
+          <div className="lab-help">
+            {foto
+              ? `${resumo.total} no total provisório · ${resumo.pendentes} para revisar`
+              : "Fotografe ou escolha uma imagem da palheta"}
           </div>
         </div>
-
-        {/* ÁREA DA FOTO / CANVAS */}
-        <div className="flex-1 bg-slate-950 flex flex-col items-center justify-center overflow-hidden relative min-h-[300px]">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={handleArquivoSelecionado}
-            className="hidden"
-          />
-          <input
-            ref={galeriaInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleArquivoSelecionado}
-            className="hidden"
-          />
-
-          {!fotoDataUrl ? (
-            <div className="p-6 text-center space-y-4 max-w-sm">
-              <div className="w-16 h-16 rounded-3xl bg-black border border-black text-white flex items-center justify-center mx-auto shadow-inner">
-                <Camera className="w-8 h-8" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-white mb-1">
-                  Fotografe a Palheta
-                </h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Tire uma foto bem aproximada e focada dos ovos na palheta para a leitura automática e conferência por IA.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full bg-black hover:bg-slate-800 active:scale-95 text-white font-black text-xs py-3 rounded-2xl flex items-center justify-center gap-2 shadow-lg transition-all"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>Tirar Foto</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => galeriaInputRef.current?.click()}
-                  className="w-full bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 font-black text-xs py-3 rounded-2xl flex items-center justify-center gap-2 transition-all border border-slate-700"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Galeria</span>
-                </button>
-              </div>
-            </div>
+        <button className="lab-button" onClick={onFechar}>
+          Fechar
+        </button>
+      </header>
+      <div className="lab-review-body">
+        <div className="lab-photo" ref={scroll}>
+          {foto ? (
+            <canvas
+              ref={canvas}
+              style={{
+                width: base.current ? base.current.width * fit * zoom : 0,
+                height: base.current ? base.current.height * fit * zoom : 0,
+              }}
+              onPointerDown={(e) =>
+                (pointer.current = { x: e.clientX, y: e.clientY })
+              }
+              onPointerUp={toque}
+              onPointerCancel={() => (pointer.current = null)}
+            />
           ) : (
-            <div
-              ref={containerRef}
-              className={`w-full h-full overflow-auto flex items-center justify-center p-2 relative touch-pinch-zoom ${
- modoApagar ? 'cursor-cell' : 'cursor-crosshair'
- }`}
-            >
-              {analyzing && (
-                <div className="absolute inset-0 z-20 bg-black/60 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-white">
-                  <RefreshCw className="w-8 h-8 text-slate-500 animate-spin" />
-                  <span className="text-xs font-bold tracking-wider">Identificando ovos localmente...</span>
-                </div>
-              )}
-
-              {auditandoIA && (
-                <div className="absolute inset-0 z-20 bg-black backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-white p-4 text-center">
-                  <div className="w-12 h-12 rounded-2xl bg-black border border-slate-300 flex items-center justify-center">
-                    <Bot className="w-6 h-6 text-slate-500 animate-bounce" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-black">Conferindo com a IA do Google</h4>
-                    <p className="text-xs text-slate-500">
-                      {progressoIA.total
-                        ? `Quadro ${progressoIA.feitos} de ${progressoIA.total} da palheta...`
-                        : 'Dividindo a palheta em quadros...'}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handlePointerDown}
-                onPointerUp={handlePointerUp}
-                style={{
-                  width: `${100 * zoom}%`,
-                  maxWidth: zoom === 1 ? '100%' : 'none',
-                  imageRendering: 'auto'
-                }}
-                className="rounded-xl shadow-2xl transition-all duration-100 object-contain"
-              />
-
-              {/* CONTROLES DE ZOOM */}
-              <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 bg-slate-900/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-700/80 shadow-lg text-white text-xs">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(1, z - (z > 3 ? 1 : 0.5)))}
-                  disabled={zoom <= 1}
-                  className="p-1.5 hover:bg-slate-800 disabled:opacity-30 rounded-xl transition-colors"
-                  title="Diminuir Zoom"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <span className="font-mono font-bold px-1 text-[11px] min-w-[2.8rem] text-center">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(ZOOM_MAXIMO, z + (z >= 3 ? 1 : 0.5)))}
-                  disabled={zoom >= ZOOM_MAXIMO}
-                  className="p-1.5 hover:bg-slate-800 disabled:opacity-30 rounded-xl transition-colors"
-                  title="Aumentar Zoom"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* SENSIBILIDADE E MODO DE EXIBIÇÃO */}
-              <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowSlider((s) => !s)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold backdrop-blur-md border shadow-lg transition-all ${
- showSlider
- ? 'bg-black text-white border-slate-300'
- : 'bg-slate-900/90 text-slate-300 hover:text-white border-slate-700/80'
- }`}
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>{sensitivity}%</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModoExibicao((m) => MODOS[m].proximo)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold backdrop-blur-md border shadow-lg bg-slate-900/90 text-slate-300 hover:text-white border-slate-700/80"
-                  title="Alternar números / círculos / folha"
-                >
-                  {modoExibicao === 'numeros' && <Hash className="w-3.5 h-3.5" />}
-                  {modoExibicao === 'circulos' && <Circle className="w-3.5 h-3.5" />}
-                  {modoExibicao === 'folha' && <FileText className="w-3.5 h-3.5" />}
-                  <span>{MODOS[modoExibicao].rotulo}</span>
-                </button>
-                {modoExibicao === 'folha' && (
-                  <button
-                    type="button"
-                    onClick={handleSalvarFolha}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold backdrop-blur-md border shadow-lg bg-slate-900/90 text-slate-300 hover:text-white border-slate-700/80"
-                    title="Salvar a folha como imagem"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+            <div style={{ color: "white", padding: 25 }}>
+              <h2 style={{ fontSize: 25 }}>Uma foto nítida da palheta</h2>
+              <p>Use iluminação uniforme. Aproxime sem perder o foco.</p>
             </div>
           )}
         </div>
-
-        {/* PAINEL INFERIOR */}
-        {fotoDataUrl && (
-          <div className="bg-slate-50 border-t border-slate-200 p-3.5 space-y-2.5 shrink-0 max-h-[46vh] overflow-y-auto">
-
-            {/* SLIDER DE SENSIBILIDADE */}
-            {showSlider && (
-              <div className="bg-white border border-slate-300 rounded-2xl p-3 space-y-1.5 shadow-xs">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-extrabold text-slate-700 flex items-center gap-1.5">
-                    <Sliders className="w-3.5 h-3.5 text-slate-700" />
-                    Sensibilidade do Filtro
-                  </span>
-                  <span className="font-mono font-black text-slate-700 bg-white px-2 py-0.5 rounded-lg">
-                    {sensitivity}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="95"
-                  value={sensitivity}
-                  onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-                  className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black"
-                />
-              </div>
-            )}
-
-            {/* RESULTADO DA CONFERÊNCIA COM IA */}
-            {auditoria && (
-              <div className=" border-2 border-slate-300 rounded-2xl p-3 shadow-xs space-y-2 animate-in fade-in">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black text-black flex items-center gap-1.5">
-                    <Bot className="w-4 h-4 text-slate-700" />
-                    Conferência IA · {auditoria.quadros} quadros
-                  </span>
-                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-black border border-slate-300">
-                    {auditoria.concordancia}% de acordo
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700 font-medium leading-relaxed">
-                  A IA marcou <b>{auditoria.ovosIA}</b> ovos. Os dois concordam em <b>{auditoria.concordam}</b>.
-                </p>
-                <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-black">● app e IA</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-orange-600">● só o app: {contagem.soApp}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">● só a IA: {contagem.soIA}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">● à mão: {contagem.manuais}</span>
-                </div>
-                {listaRevisar.length > 0 && (
-                  <p className="text-[11px] text-slate-700 bg-white/80 p-2 rounded-xl border border-slate-300 leading-relaxed">
-                    <b>Confira na foto</b> (laranja e roxo ficam na contagem até você apagar):{' '}
-                    {listaRevisar.map((n) => String(n).padStart(2, '0')).join(', ')}
-                    {restoRevisar > 0 ? ` e mais ${restoRevisar}` : ''}
-                  </p>
-                )}
-                {auditoria.modelo && (
-                  <p className="text-[10px] text-slate-400">Modelo: {auditoria.modelo}</p>
-                )}
-              </div>
-            )}
-
-            {/* ERRO DA IA SE HOUVER */}
-            {erroIA && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-2xl space-y-2 text-xs animate-in fade-in">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span className="flex-1 font-semibold leading-relaxed">{erroIA}</span>
-                </div>
-                {(erroIA.includes('401') || erroIA.includes('403') || erroIA.includes('Chave') || erroIA.includes('configurada')) && (
+        <aside className="lab-controls">
+          <input
+            ref={camera}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                const r = new FileReader();
+                r.onload = () => void carregar(r.result);
+                r.readAsDataURL(f);
+              }
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={galeria}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                const r = new FileReader();
+                r.onload = () => void carregar(r.result);
+                r.readAsDataURL(f);
+              }
+              e.target.value = "";
+            }}
+          />
+          {!foto ? (
+            <div className="lab-tools">
+              <button
+                className="lab-button lab-primary"
+                onClick={() => camera.current.click()}
+              >
+                Tirar foto
+              </button>
+              <button
+                className="lab-button"
+                onClick={() => galeria.current.click()}
+              >
+                Escolher foto
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="lab-tools">
+                {[
+                  ["revisar", "Revisar"],
+                  ["adicionar", "Adicionar"],
+                  ["remover", "Remover"],
+                ].map(([id, label]) => (
                   <button
-                    type="button"
-                    onClick={() => setMostrarModalChave(true)}
-                    className="w-full bg-black hover:bg-slate-800 active:scale-95 text-white font-black text-xs py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all uppercase tracking-wider"
+                    key={id}
+                    className="lab-button"
+                    aria-pressed={modo === id}
+                    disabled={busy || Boolean(grupoAtivo)}
+                    onClick={() => {
+                      setModo(id);
+                      setInicio(null);
+                    }}
                   >
-                    <Key className="w-3.5 h-3.5" />
-                    <span>Configurar Chave Google Gemini</span>
+                    {label}
+                  </button>
+                ))}
+                <button
+                  className="lab-button"
+                  disabled={busy || !historico.length}
+                  onClick={() => {
+                    setMarkers(historico.at(-1).markers);
+                    setDescartados(historico.at(-1).descartados);
+                    setGrupoAtivo(historico.at(-1).grupoAtivo || null);
+                    setHistorico((h) => h.slice(0, -1));
+                    setRevisada(false);
+                  }}
+                >
+                  Desfazer
+                </button>
+              </div>
+              <div className="lab-row">
+                <button
+                  className="lab-button"
+                  aria-label="Diminuir zoom"
+                  onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
+                >
+                  −
+                </button>
+                <span>{Math.round(zoom * 100)}%</span>
+                <button
+                  className="lab-button"
+                  aria-label="Aumentar zoom"
+                  onClick={() => setZoom((z) => Math.min(6, z + 0.5))}
+                >
+                  +
+                </button>
+              </div>
+              {!refs.length && (
+                <p className="lab-warning">
+                  Calibre o tamanho com ovos nítidos ou revise os candidatos
+                  individualmente. Pontos sem referência não entram
+                  automaticamente no total.
+                </p>
+              )}
+              <div className="lab-tools">
+                <button
+                  className="lab-button"
+                  aria-pressed={modo === "calibrar"}
+                  disabled={busy || Boolean(grupoAtivo)}
+                  onClick={() => {
+                    setModo("calibrar");
+                    setInicio(null);
+                  }}
+                >
+                  Medir ovos ({refs.length}/3)
+                </button>
+                <button
+                  className="lab-button"
+                  aria-pressed={modo === "recortar"}
+                  disabled={busy || Boolean(grupoAtivo)}
+                  onClick={() => {
+                    setModo("recortar");
+                    setInicio(null);
+                  }}
+                >
+                  Recortar área
+                </button>
+                <button
+                  className="lab-button"
+                  disabled={busy || Boolean(grupoAtivo)}
+                  aria-pressed={modo === "grupo"}
+                  onClick={() => {
+                    setModo("grupo");
+                    setInicio(null);
+                  }}
+                >
+                  Revisar grupo
+                </button>
+              </div>
+              {modo === "calibrar" && (
+                <p className="lab-warning">
+                  Amplie e toque nas duas pontas do comprimento de um ovo.
+                  Repita em três ovos separados.{" "}
+                  {inicio
+                    ? "Marque a segunda ponta."
+                    : "Marque a primeira ponta."}
+                </p>
+              )}
+              {modo === "grupo" && (
+                <p className="lab-warning">
+                  Toque em dois cantos da região com ovos encostados. As
+                  marcações dessa área serão substituídas pela sua revisão
+                  individual.{" "}
+                  {inicio
+                    ? "Marque o segundo canto."
+                    : "Marque o primeiro canto."}
+                </p>
+              )}
+              {modo === "recortar" && (
+                <p className="lab-warning">
+                  Toque em dois cantos opostos da área útil, excluindo etiqueta
+                  e fundo. {inicio ? "Marque o segundo canto." : ""}
+                </p>
+              )}
+              {grupoAtivo && (
+                <div className="lab-warning">
+                  <strong>Marque cada ovo distinguível deste grupo</strong>
+                  <p>
+                    Toque uma vez no centro de cada ovo. Uma mancha sem limites
+                    visíveis precisa de outra foto com mais nitidez; não estime
+                    pela área.
+                  </p>
+                  <div className="lab-tools">
+                    <button
+                      className="lab-button lab-primary"
+                      disabled={
+                        !markers.some(
+                          (m) =>
+                            m.grupoId === grupoAtivo.id &&
+                            m.status === "included",
+                        )
+                      }
+                      onClick={() => {
+                        setGrupoAtivo(null);
+                        setModo("revisar");
+                        setSelecionado(
+                          markers.find((m) => m.status === "pending")?.id ||
+                            null,
+                        );
+                      }}
+                    >
+                      Concluir grupo (
+                      {
+                        markers.filter(
+                          (m) =>
+                            m.grupoId === grupoAtivo.id &&
+                            m.status === "included",
+                        ).length
+                      }{" "}
+                      marcados)
+                    </button>
+                    <button
+                      className="lab-button"
+                      onClick={() => {
+                        const gid = grupoAtivo.id;
+                        const incluidos = markers.filter(
+                          (m) => m.grupoId === gid && m.status === "included",
+                        ).length;
+                        if (
+                          !window.confirm(
+                            incluidos
+                              ? `Cancelar a revisão deste grupo? Os ${incluidos} ovo(s) marcados nele serão descartados e a região deixa de contar.`
+                              : "Este grupo não é de ovos? A região será descartada e deixará de aparecer para revisão.",
+                          )
+                        )
+                          return;
+                        setMarkers((ms) => ms.filter((m) => m.grupoId !== gid));
+                        setGrupoAtivo(null);
+                        setModo("revisar");
+                        setSelecionado(
+                          markers.find(
+                            (m) => m.status === "pending" && m.grupoId !== gid,
+                          )?.id || null,
+                        );
+                      }}
+                    >
+                      Não é grupo / Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+              {selecionadoMarker && !grupoAtivo ? (
+                <div className="lab-selected">
+                  <strong>
+                    {selecionadoMarker.status === "pending"
+                      ? "Marcação para revisar"
+                      : selecionadoMarker.status === "excluded"
+                        ? "Marcação descartada"
+                        : "Marcação incluída"}
+                  </strong>
+                  <p className="lab-help">
+                    {selecionadoMarker.motivo ||
+                      "Confira o objeto na fotografia."}
+                  </p>
+                  <div className="lab-tools">
+                    {selecionadoMarker.bbox && (
+                      <button
+                        className="lab-button"
+                        disabled={busy}
+                        onClick={() => separarGrupo(selecionadoMarker)}
+                      >
+                        Separar ovos deste grupo
+                      </button>
+                    )}
+                    <button
+                      className="lab-button lab-primary"
+                      disabled={busy}
+                      onClick={() => decidir(selecionadoMarker, "included")}
+                    >
+                      É um único ovo
+                    </button>
+                    <button
+                      className="lab-button"
+                      disabled={busy}
+                      onClick={() => decidir(selecionadoMarker, "excluded")}
+                    >
+                      Não é ovo
+                    </button>
+                  </div>
+                </div>
+              ) : resumo.pendentes > 0 ? (
+                <button
+                  className="lab-button"
+                  onClick={() =>
+                    setSelecionado(
+                      markers.find((m) => m.status === "pending").id,
+                    )
+                  }
+                >
+                  Revisar próxima dúvida ({resumo.pendentes})
+                </button>
+              ) : (
+                <p className="lab-help">
+                  Verde: incluído · Laranja: precisa de revisão
+                </p>
+              )}
+              <details>
+                <summary>Ajustes e conferência por IA</summary>
+                <label className="lab-label">
+                  Sensibilidade: {sens}
+                  <input
+                    aria-label="Sensibilidade"
+                    type="range"
+                    min="10"
+                    max="90"
+                    value={sens}
+                    onChange={(e) => setSens(Number(e.target.value))}
+                    style={{ width: "100%" }}
+                  />
+                </label>
+                <button
+                  className="lab-button"
+                  disabled={busy || Boolean(grupoAtivo)}
+                  onClick={() => analisar()}
+                >
+                  Reanalisar preservando correções
+                </button>
+                <p className="lab-help">
+                  {descartados.length} pontinhos menores que a referência foram
+                  descartados.
+                </p>
+                <label className="lab-help">
+                  <input
+                    type="checkbox"
+                    checked={showExcluded}
+                    onChange={(e) => setShowExcluded(e.target.checked)}
+                  />
+                  Mostrar descartados para conferir
+                </label>
+                <div className="lab-tools">
+                  <button
+                    className="lab-button"
+                    disabled={busy}
+                    onClick={conferirIA}
+                  >
+                    Conferir com IA
+                  </button>
+                  <button className="lab-button" onClick={() => setChave(true)}>
+                    Configurar IA
+                  </button>
+                  <button
+                    className="lab-button"
+                    disabled={busy}
+                    onClick={() => galeria.current.click()}
+                  >
+                    Outra foto
+                  </button>
+                </div>
+                {roi && (
+                  <button
+                    className="lab-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setRoi(null);
+                      analisar({ recorte: null });
+                    }}
+                  >
+                    Remover recorte
                   </button>
                 )}
-              </div>
-            )}
-
-            {/* AVISO DO DETECTOR LOCAL */}
-            {warning && (
-              <div className="bg-white border border-slate-300 text-black px-3 py-1.5 rounded-xl flex items-start gap-2 text-xs">
-                <AlertTriangle className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
-                <span className="flex-1 font-medium">{warning}</span>
-              </div>
-            )}
-
-            {/* MODO ADICIONAR / APAGAR - evita apagar ovo por engano ao marcar perto de outro */}
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-2xl">
-              <button
-                type="button"
-                onClick={() => setModoApagar(false)}
-                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
- !modoApagar ? 'bg-black text-white shadow-xs' : 'text-slate-600'
- }`}
+              </details>
+              {aviso && <p className="lab-warning">{aviso}</p>}
+              {iaInfo && (
+                <p className="lab-help" role="status">
+                  {iaInfo}
+                </p>
+              )}
+              <label
+                className="lab-help"
+                style={{ display: "block", marginTop: 12 }}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Adicionar</span>
-              </button>
+                <input
+                  type="checkbox"
+                  checked={revisada}
+                  disabled={busy || resumo.pendentes > 0 || Boolean(grupoAtivo)}
+                  onChange={(e) => setRevisada(e.target.checked)}
+                />
+                Conferi a fotografia e o total, inclusive se for zero.
+              </label>
               <button
-                type="button"
-                onClick={() => setModoApagar(true)}
-                className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
- modoApagar ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600'
- }`}
+                className="lab-button lab-primary lab-review-final"
+                disabled={
+                  busy ||
+                  !revisada ||
+                  resumo.pendentes > 0 ||
+                  Boolean(grupoAtivo)
+                }
+                onClick={concluir}
               >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>Apagar</span>
+                Usar contagem revisada: {resumo.total}
               </button>
-            </div>
-
-            {/* RESUMO E BOTÃO DE CONFERÊNCIA */}
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <div className="text-base font-black text-slate-900 flex items-baseline gap-1">
-                <span>{markers.length}</span>
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  ovos marcados
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleConferirComIA}
-                disabled={auditandoIA || analyzing}
-                className="bg-black hover:bg-slate-800 active:scale-95 disabled:opacity-50 text-white font-black text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-md transition-all shrink-0"
-              >
-                <Bot className="w-3.5 h-3.5" />
-                <span>{auditandoIA ? 'Conferindo...' : auditoria ? 'Conferir de novo' : 'Conferir com IA'}</span>
-              </button>
-            </div>
-
-            {/* BOTÕES DE AÇÃO FINAIS */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleLimparFoto}
-                className="col-span-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-black text-xs py-3 rounded-2xl transition-colors active:scale-95"
-              >
-                Nova Foto
-              </button>
-              <button
-                type="button"
-                onClick={handleAplicar}
-                disabled={analyzing || auditandoIA}
-                className="col-span-2 bg-black hover:bg-slate-800 active:scale-95 disabled:opacity-50 text-white font-black text-xs py-3 rounded-2xl flex items-center justify-center gap-2 shadow-lg transition-all uppercase tracking-wider"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Confirmar ({markers.length} Ovos)</span>
-              </button>
-            </div>
-
-          </div>
-        )}
-
+            </>
+          )}
+          {busy && (
+            <p role="status" className="lab-help">
+              Processando…
+            </p>
+          )}
+          {erro && (
+            <p role="alert" className="lab-warning">
+              {erro}
+            </p>
+          )}
+        </aside>
       </div>
-
-      {/* MODAL CONFIGURAÇÃO DA CHAVE GEMINI */}
-      <ModalConfigChaveGemini
-        aberto={mostrarModalChave}
-        onFechar={() => setMostrarModalChave(false)}
-        onSalvo={handleChaveSalva}
-      />
+      <ModalConfigChaveGemini aberto={chave} onFechar={() => setChave(false)} />
     </div>
   );
 }

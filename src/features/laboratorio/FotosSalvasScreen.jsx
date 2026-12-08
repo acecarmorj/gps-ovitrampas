@@ -24,14 +24,14 @@ function baixar(dataUrl, nome) {
 // arquivo de verdade, para poder enviar por fora (WhatsApp, e-mail) quando
 // precisar delas noutro lugar - por exemplo, mandar para o Claude conferir
 // o contador de ovos.
-export function FotosSalvasScreen({ onFechar }) {
+export function FotosSalvasScreen({ onFechar, leituras = null }) {
   const [carregando, setCarregando] = useState(true);
   const [itens, setItens] = useState([]);
   const [baixando, setBaixando] = useState(false);
 
   useEffect(() => {
     let vivo = true;
-    listarFotosDeLeituras().then((lista) => {
+    listarFotosDeLeituras(leituras).then((lista) => {
       if (vivo) {
         setItens(lista);
         setCarregando(false);
@@ -40,7 +40,7 @@ export function FotosSalvasScreen({ onFechar }) {
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [leituras]);
 
   const baixarTodas = async () => {
     setBaixando(true);

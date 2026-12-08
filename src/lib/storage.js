@@ -216,8 +216,8 @@ export async function excluirFotoArmadilha(id) {
 // as leituras (numero, palheta, ovos, data). As fotos nunca saem do aparelho
 // onde foram tiradas - isso existe para o tecnico baixar e enviar por fora
 // (WhatsApp, e-mail) quando precisar delas noutro lugar.
-export async function listarFotosDeLeituras() {
-  const leituras = getLeituras();
+export async function listarFotosDeLeituras(leiturasSelecionadas = null) {
+  const leituras = leiturasSelecionadas || getLeituras();
   const comFoto = [];
   for (const leitura of leituras) {
     const foto = await obterFotoArmadilha(leitura.id).catch(() => null);

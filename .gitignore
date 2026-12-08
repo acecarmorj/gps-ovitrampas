@@ -20,3 +20,6 @@ emissoes/
 
 # Dados baixados do Conta Ovos - contem nome de responsavel e rua, nao versionar
 dados_contaovos/
+
+# Imagens de validação local do novo ciclo
+output/novo_ciclo_validacao/

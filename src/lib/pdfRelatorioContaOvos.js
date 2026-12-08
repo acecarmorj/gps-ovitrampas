@@ -16,7 +16,7 @@ const M = 10;  // Margem lateral em mm
  * Normaliza e consolida as 56 armadilhas oficiais de Carmo-RJ
  */
 function prepararArmadilhas(lista, isDemo = false) {
-  const fonte = Array.isArray(lista) && lista.length >= 56 ? lista : trapsOficiaisJson;
+  const fonte = Array.isArray(lista) ? lista : [];
 
   // Mapa com os dados base oficiais para garantir integridade das 56 armadilhas
   const mapaOficial = new Map(trapsOficiaisJson.map((t) => [Number(t.numero), t]));
@@ -25,20 +25,21 @@ function prepararArmadilhas(lista, isDemo = false) {
     const num = i + 1;
     const baseOficial = mapaOficial.get(num) || {};
     const itemDinamico = fonte.find((a) => Number(a.numero) === num) || {};
+    const enderecoPreferido = itemDinamico.enderecoAlterado ? itemDinamico : baseOficial;
 
     const numero = String(num).padStart(2, '0');
     const palheta = itemDinamico.palheta || itemDinamico.ultimaPalheta || itemDinamico.ultima_palheta || baseOficial.palheta || `${numero}A`;
     
-    // Prioriza o cadastro oficial auditado de campo para garantir precisão cadastral
+    // Mudanças confirmadas na campanha vêm antes do endereço base.
     let morador = isDemo
       ? 'XXX'
-      : (baseOficial.morador_nome || baseOficial.moradorNome || itemDinamico.moradorNome || itemDinamico.morador_nome || '').trim() || '-';
+      : (enderecoPreferido.morador_nome || enderecoPreferido.moradorNome || itemDinamico.moradorNome || itemDinamico.morador_nome || '').trim() || '-';
     let rua = isDemo
       ? 'Rua XXXXXXXXX'
-      : (baseOficial.rua || itemDinamico.rua || '').trim();
+      : (enderecoPreferido.rua || itemDinamico.rua || '').trim();
     let numIm = isDemo
       ? 'XXX'
-      : String(baseOficial.numero_imovel || baseOficial.numeroImovel || itemDinamico.numeroImovel || itemDinamico.numero_imovel || '').trim();
+      : String(enderecoPreferido.numero_imovel || enderecoPreferido.numeroImovel || itemDinamico.numeroImovel || itemDinamico.numero_imovel || '').trim();
 
     let endereco = '-';
     if (isDemo) {
@@ -52,8 +53,8 @@ function prepararArmadilhas(lista, isDemo = false) {
     const bairro = (baseOficial.bairro || baseOficial.microarea || itemDinamico.bairro || itemDinamico.microarea || '').trim() || '-';
     const quarteirao = (baseOficial.quarteirao || itemDinamico.quarteirao || '').trim() || '-';
 
-    const latRaw = baseOficial.latitude !== undefined && baseOficial.latitude !== null ? baseOficial.latitude : itemDinamico.latitude;
-    const lngRaw = baseOficial.longitude !== undefined && baseOficial.longitude !== null ? baseOficial.longitude : itemDinamico.longitude;
+    const latRaw = enderecoPreferido.latitude ?? itemDinamico.latitude;
+    const lngRaw = enderecoPreferido.longitude ?? itemDinamico.longitude;
 
     const lat = Number(latRaw || 0);
     const lng = Number(lngRaw || 0);

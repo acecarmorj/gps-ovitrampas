@@ -68,8 +68,8 @@ export function PainelAdminSimples(props) {
         </div>
       )}
 
-      <nav className="bg-white border-b border-slate-300 px-3 py-2 shrink-0 flex items-center justify-between gap-2 z-40">
-        <div className="flex items-center gap-2">
+      <nav className="bg-white border-b border-slate-300 px-3 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 z-40 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {abasDisponiveis.map(([k, r]) => (
             <button
               key={k}
@@ -84,13 +84,14 @@ export function PainelAdminSimples(props) {
           ))}
         </div>
 
-        {props.onMudarCampanha && (
-          <div className="flex items-center gap-2">
+        {props.onMudarCampanha && aba !== 'mapas' && (
+          <div className="flex items-center gap-2 min-w-0 max-w-full">
             <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">Ciclo de Gestão:</span>
             <SeletorCampanha
               campanhaAtiva={props.campanhaAtiva}
               campanhaHistorica={campanhaHistorica}
               incluirHistorico={true}
+              somenteHistorico={true}
               onMudarCampanha={handleMudarCampanhaAdmin}
               tamanho="compacto"
             />
@@ -121,6 +122,7 @@ export function PainelAdminSimples(props) {
         {aba === 'mapas' && (
           <PainelMapaCalorInterativo
             {...props}
+            somenteHistorico={true}
             campanhaHistorica={campanhaHistorica}
             onMudarCampanhaHistorica={setCampanhaHistorica}
             isDemo={isDemo}
@@ -135,7 +137,7 @@ export function PainelAdminSimples(props) {
               <div className="text-3xl mb-3">📜</div>
               <h3 className="text-sm font-bold text-slate-900 mb-2">Fev/2025 é histórico</h3>
               <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-                Fev/2025 é histórico: só consulta no Mapa de calor. Para relatórios e cadastro, escolha Set/2026 ou Novo Ciclo.
+                Fev/2025 é histórico: só consulta no Mapa de calor. Para relatórios e cadastro, escolha Set/2026.
               </p>
               <button
                 type="button"
@@ -154,6 +156,9 @@ export function PainelAdminSimples(props) {
               fundoMapa={fundoMapa}
               onMudarFundoMapa={setFundoMapa}
               isDemo={isDemo}
+              campanhasNovas={props.campanhasNovas}
+              leiturasPorCampanha={props.leiturasPorCampanha}
+              pontosPorCampanha={props.pontosPorCampanha}
             />
           )
         )}
@@ -164,7 +169,7 @@ export function PainelAdminSimples(props) {
               <div className="text-3xl mb-3">📜</div>
               <h3 className="text-sm font-bold text-slate-900 mb-2">Fev/2025 é histórico</h3>
               <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-                Fev/2025 é histórico: só consulta no Mapa de calor. Para relatórios e cadastro, escolha Set/2026 ou Novo Ciclo.
+                Fev/2025 é histórico: só consulta no Mapa de calor. Para relatórios e cadastro, escolha Set/2026.
               </p>
               <button
                 type="button"
